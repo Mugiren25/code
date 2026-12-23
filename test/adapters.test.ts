@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { ConfigSchema } from "../src/config.ts";
 import { summarize } from "../src/report.ts";
 import { evaluateSafety, getSafetyFacts, type SafetyFacts } from "../src/safety.ts";
-import { parseTrades, WalletWatcher, WSOL, type Tx } from "../src/solana.ts";
+import { parseTrades, RpcError, WalletWatcher, WSOL, type Tx } from "../src/solana.ts";
 import { newState, Store } from "../src/store.ts";
 import { parseCommand } from "../src/telegram.ts";
 import type { WalletTrade } from "../src/types.ts";
@@ -52,6 +52,19 @@ test("suivi : ne rejoue pas l'historique, garde l'ordre, attend une transaction 
   sigs = sigs.slice(0, 1); absent = false; await poll();
   assert.deepEqual(got.map((t) => t.signature), ["s1", "s2"]);
   assert.ok(!seen().includes("vieux"));
+});
+
+test("suivi : une transaction refusée par le RPC ne bloque pas le wallet, une panne réseau si", async () => {
+  const sigs = [{ signature: "s1", err: null, blockTime: null }];
+  let error: Error = new RpcError("version");
+  const w = new WalletWatcher({ call: async (m) => { if (m === "getTransaction") throw error; return structuredClone(sigs); } }, 600_000);
+  const cursors: Record<string, string> = { [W]: "s0" }, poll = () => w.poll(W, cursors, () => {});
+  for (let i = 0; i < 4; i++) await poll();
+  assert.equal(cursors[W], "s0");
+  await poll(); assert.equal(cursors[W], "s1");
+  cursors[W] = "s0"; error = new Error("réseau");
+  for (let i = 0; i < 6; i++) await assert.rejects(poll());
+  assert.equal(cursors[W], "s0");
 });
 
 const cfg = ConfigSchema.parse({ wallets: [{ address: W, label: "w" }], entry: { minWallets: 1 } });

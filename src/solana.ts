@@ -62,6 +62,9 @@ export function parseTrades(tx: Tx, wallet: string): WalletTrade[] {
   return trades;
 }
 
+/** Le RPC a répondu, mais refuse cette requête précise. */
+export class RpcError extends Error {}
+
 export class Rpc {
   private url: string;
   private limiter: RateLimiter;
@@ -74,7 +77,7 @@ export class Rpc {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     }, { limiter: this.limiter }) as { result?: unknown; error?: { message?: string } };
-    if (r.error) throw new Error(`RPC ${method} : ${r.error.message ?? "erreur"}`);
+    if (r.error) throw new RpcError(`RPC ${method} : ${r.error.message ?? "erreur"}`);
     return r.result;
   }
 }
@@ -101,12 +104,13 @@ export class WalletWatcher {
       const tooOld = s.blockTime != null && Date.now() - s.blockTime * 1000 > this.maxAgeMs;
       if (!s.err && !tooOld) {
         const raw = await this.rpc.call("getTransaction", [s.signature, {
-          commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 0,
-        }]);
-        if (raw === null) { // pas encore disponible : on réessaie, mais pas indéfiniment
+          commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 1,
+        }]).catch((e) => { if (e instanceof RpcError) return null; throw e; });
+        if (raw === null) { // absente ou refusée : on réessaie, mais pas indéfiniment
           const tries = (this.missing.get(s.signature) ?? 0) + 1;
           this.missing.set(s.signature, tries);
           if (tries < 5) return;
+          console.warn(`Transaction ignorée, illisible après 5 essais : ${s.signature}`);
         } else {
           const tx = TxSchema.safeParse(raw);
           if (tx.success) parseTrades(tx.data, wallet).forEach(onTrade);

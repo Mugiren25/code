@@ -26,4 +26,4 @@
 - [x] 4. `narrative.ts` : note Claude, taille réduite si indisponible
 - [x] 5. `engine.ts` : `onTrade`, `tick`, `panic`, limites
 - [x] 6. `telegram.ts`, `report.ts`, `index.ts`, README
-- [ ] 7. Essai sur les vraies API
+- [ ] 7. Essai sur les vraies API : fait sauf achat complet (RPC dédié requis), Claude et Telegram (clés requises)

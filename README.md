@@ -36,6 +36,6 @@ Après `npm run panic` sans Telegram, pour reprendre : arrête le bot, mets `"pa
 - Les tokens encore sur la courbe pump.fun sont en général refusés, faute de liquidité publiée.
 - Les wallets sont suivis en direct par WebSocket, avec une relecture par minute. Si le direct tombe, ils sont interrogés toutes les 5 secondes. Pendant un arrêt du bot, rien n'est surveillé, et les trades de plus de 10 minutes ne sont pas rattrapés.
 - Deux wallets d'une même personne comptent comme deux acheteurs : n'en garde qu'un par personne.
-- Le RPC public limite fortement le débit : prends un RPC dédié pour un usage continu.
+- **Un RPC dédié est nécessaire.** Le RPC public refuse souvent la lecture des plus gros détenteurs (erreur 429). Sans elle, le bot bloque tous les achats.
 - `startingBalanceSol` ne compte qu'au premier lancement. Pour repartir de zéro, renomme le dossier `data`.
 - La note de narrative appelle l'API Claude, facturée à l'usage (50 analyses par jour au maximum).
