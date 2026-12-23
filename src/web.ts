@@ -23,7 +23,9 @@ export class Board {
   journal(entry: object) { this.entries.push(entry as JournalEntry); }
   log(text: string, at = Date.now()) { this.feed.unshift({ at, text }); this.feed.length = Math.min(this.feed.length, 80); }
 
-  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean) {
+  private lastAt(type: string) { return this.entries.findLast((e) => e.type === type)?.at ?? 0; }
+
+  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean) {
     const s = engine.state, now = Date.now(), since = now - cfg.entry.windowMinutes * 60_000;
     const label = new Map(cfg.wallets.map((w) => [w.address, w.label]));
     const names = (list: string[]) => list.map((w) => label.get(w) ?? w.slice(0, 4));
@@ -34,6 +36,11 @@ export class Board {
       now, real, live, paused: s.paused, halted: s.day.halted,
       equity: engine.equity(), cash: s.cashSol, startingSol: s.startingSol, today: engine.equity() - s.day.startEquity,
       wallets: cfg.wallets.length, minWallets: cfg.entry.minWallets, windowMinutes: cfg.entry.windowMinutes, maxPositions: cfg.entry.maxPositions,
+      rules: {
+        positionSol: cfg.entry.positionSol, stopLossPct: cfg.exit.stopLossPct, takeProfits: cfg.exit.takeProfits.map((t) => t.gainPct),
+        maxDailyLossSol: cfg.risk.maxDailyLossSol, narrativeOn, narratives: s.day.narratives, narrativeMax: cfg.narrative.maxPerDay,
+      },
+      lastBuyAt: this.lastAt("buy"), lastExitAt: Math.max(this.lastAt("close"), this.lastAt("partial")), lastRejectAt: this.lastAt("reject"),
       positions: Object.values(s.positions).map((p) => ({
         mint: p.mint, name: p.symbol, openedAt: p.openedAt, cost: p.costSol, pnl: p.realizedSol + p.valueSol - p.costSol,
         buyers: names(p.buyers), stuck: p.noRouteSince !== null,

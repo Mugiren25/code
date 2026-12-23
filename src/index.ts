@@ -79,7 +79,7 @@ async function main() {
   const live = new LiveFeed(env.rpcUrl, cfg.wallets.map((w) => w.address), (w) => { active.add(w); wake.get(w)?.(); });
   live.start();
   // Un port par mode : la simulation et le réel ne peuvent pas être confondus.
-  const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected), (a) => {
+  const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey), (a) => {
     log(`Demande depuis le tableau de bord : ${{ pause: "pause", resume: "reprise", panic: "tout vendre" }[a]}`);
     void onCommand(a).catch((e) => log((e as Error).message));
   }, log);
