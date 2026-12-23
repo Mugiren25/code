@@ -1,3 +1,4 @@
+import { Charts } from "./charts.ts";
 import { loadConfig, loadEnv } from "./config.ts";
 import { Engine } from "./engine.ts";
 import { sleep } from "./http.ts";
@@ -78,8 +79,9 @@ async function main() {
   const active = new Set<string>();
   const live = new LiveFeed(env.rpcUrl, cfg.wallets.map((w) => w.address), (w) => { active.add(w); wake.get(w)?.(); });
   live.start();
+  const charts = new Charts(log), drawn = () => screen.chartMints(engine, charts);
   // Un port par mode : la simulation et le réel ne peuvent pas être confondus.
-  const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey), (a) => {
+  const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts), (a) => {
     log(`Demande depuis le tableau de bord : ${{ pause: "pause", resume: "reprise", panic: "tout vendre" }[a]}`);
     void onCommand(a).catch((e) => log((e as Error).message));
   }, log);
@@ -90,7 +92,7 @@ async function main() {
       const before = state.cursors[address];
       try {
         await watcher.poll(address, state.cursors, (t) => {
-          screen.trade(t);
+          screen.trade(t); charts.mark(t.mint, t.at, t.side, label);
           void engine.onTrade(t).catch((e) => log(`Analyse : ${(e as Error).message}`));
         });
       } catch (e) { log(`Wallet ${label} : ${(e as Error).message}`); }
@@ -105,6 +107,8 @@ async function main() {
 
   await Promise.all([
     loop("Positions", 3, () => engine.tick()),
+    loop("Prix des charts", 5, () => charts.prices(drawn())),
+    loop("Historique des charts", 2, () => charts.history(drawn())),
     loop("Arrêt d'urgence", 1, async () => {
       if (store.takeStopFile()) await engine.panic();
     }),

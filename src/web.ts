@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { join } from "node:path";
+import type { Charts, Mark } from "./charts.ts";
 import type { Config } from "./config.ts";
 import { gainPct, type Engine } from "./engine.ts";
 import type { Entry } from "./report.ts";
@@ -37,9 +38,18 @@ export class Board {
     this.seen.set(t.wallet, w);
   }
 
+  /** Tokens à dessiner, le plus important en premier. */
+  chartMints(engine: Engine, charts: Charts) {
+    return charts.choose(Object.keys(engine.state.positions), this.entries.filter((e) => e.type === "close" && e.mint).slice(-8).reverse().map((e) => e.mint!));
+  }
+  private botMarks(mint: string): Mark[] {
+    return this.entries.filter((e) => e.mint === mint && (e.type === "buy" || e.type === "close" || e.type === "partial"))
+      .map((e) => ({ at: e.at ?? 0, side: e.type === "buy" ? "buy" as const : "sell" as const, who: "Bot", bot: true }));
+  }
+
   private lastAt(type: string) { return this.entries.findLast((e) => e.type === type)?.at ?? 0; }
 
-  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean) {
+  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean, charts?: Charts) {
     const s = engine.state, now = Date.now(), since = now - cfg.entry.windowMinutes * 60_000;
     const label = new Map(cfg.wallets.map((w) => [w.address, w.label]));
     const names = (list: string[]) => list.map((w) => label.get(w) ?? w.slice(0, 4));
@@ -69,6 +79,7 @@ export class Board {
       rejected: this.entries.reduce((n, e) => n + (e.type === "reject" ? 1 : 0), 0),
       rejects: this.entries.filter((e) => e.type === "reject").slice(-12).reverse().map((e) => ({ at: e.at, mint: e.mint, name: e.name, why: e.why })),
       feed: this.feed.slice(0, 30),
+      charts: charts?.view(this.chartMints(engine, charts), (m) => this.botMarks(m), now) ?? [],
     };
   }
 }
