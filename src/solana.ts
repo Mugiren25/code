@@ -13,6 +13,7 @@ const TokenBalance = z.object({
   uiTokenAmount: z.object({ amount: z.string(), decimals: z.number() }),
 });
 export const TxSchema = z.object({
+  slot: z.number().optional(),
   blockTime: z.number().nullable().optional(),
   meta: z.object({
     err: z.unknown(), fee: z.number(),
@@ -22,7 +23,7 @@ export const TxSchema = z.object({
   }),
   transaction: z.object({
     signatures: z.array(z.string()).min(1),
-    message: z.object({ accountKeys: z.array(z.object({ pubkey: z.string() })) }),
+    message: z.object({ accountKeys: z.array(z.object({ pubkey: z.string(), signer: z.boolean().optional() })) }),
   }),
 });
 export type Tx = z.infer<typeof TxSchema>;

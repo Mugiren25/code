@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { ConfigSchema } from "../src/config.ts";
 import { NoRouteError } from "../src/market.ts";
-import { asText, createScanner, findCa, judge, type Facts, type TokenInfo } from "../src/scan.ts";
+import { asText, createScanner, findCa, judge, record, type Facts, type TokenInfo } from "../src/scan.ts";
 import { parseCa } from "../src/telegram.ts";
 import { serve } from "../src/web.ts";
 
@@ -14,8 +14,8 @@ const token: TokenInfo = {
   id: CA, name: "Test", symbol: "TST", isVerified: true, twitter: "https://x.com/test", mcap: 1e6, liquidity: 1e6, holderCount: 5000,
   createdAt: "2026-01-01T00:00:00Z", audit: { topHoldersPercentage: 5 },
 };
-const facts: Facts = { others: [], mint: { mintAuthority: null, freezeAuthority: null, extensions: [] }, lossPct: 1, buyers: [] };
-const see = (t: Partial<TokenInfo> = {}, f: Partial<Facts> = {}) => judge({ ...token, ...t }, { ...facts, ...f }, cfg, NOW);
+const facts: Facts = { others: [], mint: { mintAuthority: null, freezeAuthority: null, extensions: [] }, lossPct: 1, buyers: [], results: [] };
+const see = (t: Partial<TokenInfo> = {}, f: Partial<Facts> = {}) => judge({ ...token, ...t }, { ...facts, ...f }, cfg, 30, NOW);
 
 test("CA : trouvée dans un message ou un lien, sinon rien", () => {
   assert.equal(findCa(`regarde ${CA} stp`), CA);
@@ -27,7 +27,7 @@ test("vérification : verdict selon Jupiter et les risques", () => {
   assert.equal(see().title, "VÉRIFIÉ");
   assert.equal(see({ isVerified: null }).title, "PAS VÉRIFIÉ");
   const bad: [Partial<TokenInfo>, Partial<Facts>][] = [
-    [{ liquidity: 10 }, {}], [{ stats5m: { priceChange: -60 } }, {}], [{ audit: { topHoldersPercentage: 5, devBalancePercentage: 20 } }, {}],
+    [{ liquidity: 10 }, {}], [{ stats5m: { priceChange: -60 } }, {}], [{ stats24h: { priceChange: -85 } }, {}], [{ audit: { topHoldersPercentage: 5, devBalancePercentage: 20 } }, {}],
     [{}, { lossPct: "no-route" }], [{}, { lossPct: 80 }],
     [{}, { mint: { mintAuthority: "X", freezeAuthority: null, extensions: [] } }], [{}, { mint: { mintAuthority: null, freezeAuthority: "X", extensions: [] } }],
     [{}, { mint: { mintAuthority: null, freezeAuthority: null, extensions: ["transferHook"] } }],
@@ -59,7 +59,7 @@ test("vérification : une donnée absente n'est jamais présentée comme bonne",
 const scanner = (over: object = {}) => createScanner({
   jupiter: { tokens: async (q: string) => (q === CA || q === "TST" ? [token] : []), buy: async () => 5n, sell: async () => 0.099 },
   rpc: { call: async () => ({ value: { data: { parsed: { type: "mint", info: { mintAuthority: null, freezeAuthority: null, supply: "1" } } } } }) } as never,
-  safety: cfg, buyers: () => ["Ansem"], trading: () => false, ...over,
+  safety: cfg, stopLossPct: 30, results: () => [], buyers: () => ["Ansem"], trading: () => false, ...over,
 });
 
 test("scanner : phrases claires, et priorité aux ventes du bot", async () => {
@@ -91,4 +91,22 @@ test("tableau de bord : vérifie une CA, refuse les autres sites et les textes t
   const bad = await post("salut"); assert.equal(bad.status, 400); assert.match(await bad.text(), /CA en entier/);
   assert.equal((await post("a".repeat(5000))).status, 400);
   server.close(); server.closeAllConnections();
+});
+
+test("vérification : risque de perte chiffré, jamais annoncé comme faible", () => {
+  assert.equal(see().risk.title, "Risque de perte MODÉRÉ");
+  assert.equal(see({ isVerified: false }).risk.level, 2);
+  assert.equal(see({}, { lossPct: null }).risk.level, 2);
+  assert.equal(see({ isVerified: false, liquidity: 10 }).risk.level, 3);
+  assert.equal(see({ liquidity: 10 }).risk.level, 2);
+  assert.match(see({}, { lossPct: "no-route" }).risk.lines[0]!, /bloquée/);
+  const lines = see({}, { lossPct: 3 }).risk.lines.join(" ");
+  assert.match(lines, /0,003 SOL/); assert.match(lines, /environ 0,03 SOL/);
+});
+
+test("winrate : aucun chiffre avant 30 trades, puis le vrai bilan", () => {
+  assert.deepEqual(record(Array(29).fill(1)).length, 1); assert.match(record([])[0]!, /Pas encore/);
+  const r = record([...Array(10).fill(0.03), ...Array(20).fill(-0.01)]).join(" ");
+  assert.match(r, /33 % sur 30/); assert.match(r, /plus de 25 %/); assert.match(r, /pas les chances/);
+  assert.equal(record(Array(30).fill(1)).length, 2);
 });

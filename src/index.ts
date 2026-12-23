@@ -1,6 +1,9 @@
+import { join } from "node:path";
 import { Charts } from "./charts.ts";
 import { loadConfig, loadEnv } from "./config.ts";
 import { Engine } from "./engine.ts";
+import { Flow } from "./flow.ts";
+import { History } from "./history.ts";
 import { sleep } from "./http.ts";
 import { LiveFeed } from "./live.ts";
 import { getPairs, Jupiter } from "./market.ts";
@@ -66,10 +69,12 @@ async function main() {
     notify(engine.status());
   };
   const labels = new Map(cfg.wallets.map((w) => [w.address, w.label]));
-  const check = createScanner({
-    jupiter, rpc, safety: cfg.safety, trading: () => Object.keys(state.positions).length > 0,
+  const history = new History(join(real ? REAL_DIR : "data", "ca.json"), log);
+  const scan = createScanner({
+    jupiter, rpc, safety: cfg.safety, stopLossPct: cfg.exit.stopLossPct, results: () => screen.results(), trading: () => Object.keys(state.positions).length > 0,
     buyers: (mint) => (state.signals[mint] ?? []).map((s) => labels.get(s.wallet) ?? s.wallet.slice(0, 4)),
   });
+  const check = async (text: string) => { const r = await scan(text); history.add(r); return r; };
   void telegram?.listen(onCommand, async (ca) => telegram.send(await check(ca).then(asText, (e) => (e as Error).message)), () => stopping);
   notify(`${engine.status()}\n${cfg.wallets.length} wallets suivis. ${real ? `ARGENT RÉEL, wallet ${real.wallet.address}` : "Aucun argent réel n'est engagé."}`);
 
@@ -85,12 +90,15 @@ async function main() {
   const active = new Set<string>();
   const live = new LiveFeed(env.rpcUrl, cfg.wallets.map((w) => w.address), (w) => { active.add(w); wake.get(w)?.(); });
   live.start();
+  const flow = new Flow(rpc, log);
   const charts = new Charts(log), drawn = () => screen.chartMints(engine, charts);
   // Un port par mode : la simulation et le réel ne peuvent pas être confondus.
-  const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address), (a) => {
+  const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list), (a) => {
+    if (a === "follow") return flow.resume();
+    if (a === "unfollow") return flow.stop();
     log(`Demande depuis le tableau de bord : ${{ pause: "pause", resume: "reprise", panic: "tout vendre" }[a]}`);
     void onCommand(a).catch((e) => log((e as Error).message));
-  }, log, check);
+  }, log, async (text) => { const r = await check(text); flow.start(r.mint, r.name, r.creator); return r; });
 
   const follow = async (address: string, label: string) => {
     while (!stopping) {
@@ -115,6 +123,7 @@ async function main() {
     loop("Positions", 3, () => engine.tick()),
     loop("Prix des charts", 5, () => charts.prices(drawn())),
     loop("Historique des charts", 2, () => charts.history(drawn())),
+    loop("Transactions en direct", 5, () => flow.tick()),
     loop("Arrêt d'urgence", 1, async () => {
       if (store.takeStopFile()) await engine.panic();
     }),

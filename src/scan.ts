@@ -6,18 +6,22 @@ import { getMintInfo, riskyExtensions } from "./safety.ts";
 import type { Rpc } from "./solana.ts";
 
 const num = z.number().nullable().optional(), str = z.string().nullable().optional(), bool = z.boolean().nullable().optional();
-const move = z.object({ priceChange: num }).nullable().optional();
+const move = z.object({ priceChange: num, holderChange: num, buyVolume: num, sellVolume: num, numBuys: num, numSells: num, numTraders: num }).nullable().optional();
 export const TokenInfo = z.object({
-  id: z.string(), name: z.string(), symbol: z.string(), isVerified: bool, twitter: str, website: str, telegram: str,
+  id: z.string(), name: z.string(), symbol: z.string(), isVerified: bool, twitter: str, website: str, telegram: str, dev: str,
   holderCount: num, mcap: num, liquidity: num, createdAt: str, firstPool: z.object({ createdAt: str }).nullable().optional(),
-  stats5m: move, stats1h: move,
+  stats5m: move, stats1h: move, stats6h: move, stats24h: move, usdPrice: num, fdv: num, launchpad: str, organicScoreLabel: str,
   audit: z.object({ topHoldersPercentage: num, devBalancePercentage: num, devMints: num, isSus: bool }).nullable().optional(),
 });
 export type TokenInfo = z.infer<typeof TokenInfo>;
 export type Level = "good" | "warn" | "bad";
 export interface Report {
-  mint: string; name: string; symbol: string; mcap: number | null; verified: boolean; danger: number;
-  title: string; advice: string; points: { level: Level; text: string }[];
+  mint: string; name: string; symbol: string; mcap: number | null; creator: string | null; verified: boolean; danger: number;
+  title: string; advice: string;
+  risk: { level: 1 | 2 | 3; title: string; lines: string[] };
+  record: string[];
+  details: { label: string; value: string }[];
+  points: { level: Level; text: string }[];
 }
 /** null = la vérification n'a pas pu être faite. */
 export interface Facts {
@@ -26,6 +30,8 @@ export interface Facts {
   mint: { mintAuthority: string | null; freezeAuthority: string | null; extensions: string[] } | null;
   lossPct: number | "no-route" | null;
   buyers: string[];
+  /** Gain ou perte de chaque trade terminé du bot, en SOL. */
+  results: number[];
 }
 
 const CA = /(?<![0-9A-Za-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![0-9A-Za-z])/;
@@ -38,7 +44,23 @@ function age(minutes: number) {
   return minutes < 2880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} jours`;
 }
 
-export function judge(t: TokenInfo, f: Facts, cfg: Config["safety"], now: number): Report {
+/** En dessous, un winrate est surtout du hasard. */
+const MIN_RESULTS = 30;
+/** Bilan du bot sur tous ses trades. Ce n'est pas une prévision pour un token. */
+export function record(pnls: number[]): string[] {
+  const n = pnls.length;
+  if (n < MIN_RESULTS) return [`Pas encore de winrate : le bot a terminé ${n} trade(s), il en faut au moins ${MIN_RESULTS}.`];
+  const wins = pnls.filter((p) => p > 0), losses = pnls.filter((p) => p <= 0);
+  const mean = (l: number[]) => (l.length ? Math.abs(l.reduce((a, b) => a + b, 0) / l.length) : 0), win = mean(wins), loss = mean(losses);
+  return [
+    `Winrate du bot : ${fr((wins.length / n) * 100)} % sur ${n} trades terminés.`,
+    ...(win && loss ? [`Gain moyen ${fr(win, 4)} SOL, perte moyenne ${fr(loss, 4)} SOL : il faut gagner plus de ${fr((loss / (win + loss)) * 100)} % des trades pour ne pas perdre.`] : []),
+    "C'est le bilan de tous ses trades, pas les chances de gagner sur ce token.",
+  ];
+}
+
+const STAKE = 0.1;
+export function judge(t: TokenInfo, f: Facts, cfg: Config["safety"], stopLossPct: number, now: number): Report {
   const points: Report["points"] = [], add = (level: Level, text: string) => points.push({ level, text });
   const verified = t.isVerified === true, a = t.audit, symbol = clean(t.symbol, 15);
   add(verified ? "good" : "warn", verified ? "Vérifié par Jupiter" : "Pas vérifié par Jupiter");
@@ -79,8 +101,9 @@ export function judge(t: TokenInfo, f: Facts, cfg: Config["safety"], now: number
   const minutes = (now - Date.parse(t.firstPool?.createdAt ?? t.createdAt ?? "")) / 60_000;
   if (Number.isFinite(minutes)) add(minutes < 1440 ? "warn" : "good", `Créé il y a ${age(minutes)}`);
   else add("warn", "Âge inconnu");
-  const m5 = t.stats5m?.priceChange ?? 0, h1 = t.stats1h?.priceChange ?? 0;
+  const m5 = t.stats5m?.priceChange ?? 0, h1 = t.stats1h?.priceChange ?? 0, h24 = t.stats24h?.priceChange ?? 0;
   if (m5 <= -30 || h1 <= -50) add("bad", `Le prix s'écroule : ${fr(Math.min(m5, h1))} % en ${m5 <= h1 ? "5 min" : "1 h"}`);
+  else if (h24 <= -60) add("bad", `Le prix a déjà perdu ${fr(-h24)} % en 24 h`);
   else if (m5 >= 50 || h1 >= 100) add("warn", `Déjà monté très vite : +${fr(Math.max(m5, h1))} % en ${m5 >= h1 ? "5 min" : "1 h"}`);
 
   if (!t.twitter && !t.website && !t.telegram) add("warn", "Aucun site ni réseau social indiqué sur Jupiter");
@@ -90,9 +113,36 @@ export function judge(t: TokenInfo, f: Facts, cfg: Config["safety"], now: number
 
   const danger = points.filter((p) => p.level === "bad").length, rank = { bad: 0, warn: 1, good: 2 };
   points.sort((x, y) => rank[x.level] - rank[y.level]);
+  const change = (label: string, m: typeof t.stats1h) => (m?.priceChange == null ? [] : [{ label, value: `${m.priceChange >= 0.05 ? "+" : ""}${fr(Math.abs(m.priceChange) < 0.05 ? 0 : m.priceChange, 1)} %` }]);
+  const usd = (label: string, n: number | null | undefined) => (n == null ? [] : [{ label, value: `${n < 0.01 && n > 0 ? n.toLocaleString("fr-FR", { maximumSignificantDigits: 3 }) : fr(n, n < 10 ? 2 : 0)} $` }]);
+  const d = t.stats24h, warns = points.filter((p) => p.level === "warn").length;
+  const details = [
+    ...usd("Prix", t.usdPrice), ...usd("Capitalisation", t.mcap), ...usd("Liquidité", t.liquidity),
+    ...change("Prix sur 5 min", t.stats5m), ...change("Prix sur 1 h", t.stats1h), ...change("Prix sur 6 h", t.stats6h), ...change("Prix sur 24 h", d),
+    ...usd("Volume sur 24 h", d?.buyVolume == null && d?.sellVolume == null ? null : (d.buyVolume ?? 0) + (d.sellVolume ?? 0)),
+    ...(d?.numBuys == null && d?.numSells == null ? [] : [{ label: "Achats / ventes sur 24 h", value: `${fr(d.numBuys ?? 0)} / ${fr(d.numSells ?? 0)}` }]),
+    ...(d?.numTraders == null ? [] : [{ label: "Traders sur 24 h", value: fr(d.numTraders) }]),
+    ...(t.holderCount == null ? [] : [{ label: "Détenteurs", value: fr(t.holderCount) }]),
+    ...(t.organicScoreLabel ? [{ label: "Activité naturelle (Jupiter)", value: ({ low: "faible", medium: "moyenne", high: "forte" } as Record<string, string>)[t.organicScoreLabel] ?? "inconnue" }] : []),
+    ...(t.launchpad ? [{ label: "Lancé sur", value: clean(t.launchpad, 20) }] : []),
+  ];
   const unknown = !f.others || !f.mint || f.lossPct === null;
+  // Jamais « faible » : même un memecoin connu peut perdre presque tout.
+  const risk = danger >= 2 || (danger && !verified) || f.lossPct === "no-route" ? 3 : danger || unknown || !verified || warns >= 4 ? 2 : 1;
   return {
-    mint: t.id, name: clean(t.name), symbol, mcap: t.mcap ?? null, verified, danger, points,
+    risk: {
+      level: risk, title: `Risque de perte ${["", "MODÉRÉ", "ÉLEVÉ", "TRÈS ÉLEVÉ"][risk]}`,
+      lines: [
+        f.lossPct === "no-route" ? "Tu ne pourrais pas revendre en ce moment : toute la mise serait bloquée."
+          : f.lossPct === null ? "Coût d'une revente immédiate : non testé."
+          : f.lossPct < 0.1 ? `Pour ${fr(STAKE, 1)} SOL misé, revendre tout de suite ne coûte presque rien.`
+          : `Pour ${fr(STAKE, 1)} SOL misé, revendre tout de suite coûte environ ${fr(Math.max(0, STAKE * f.lossPct) / 100, 4)} SOL.`,
+        `Avec un stop à −${fr(stopLossPct)} %, la perte visée est d'environ ${fr((STAKE * stopLossPct) / 100, 3)} SOL, mais elle peut être bien plus grande si le prix chute d'un coup.`,
+        `Au pire, tu perds toute la mise : ${fr(STAKE, 1)} SOL.`,
+      ],
+    },
+    record: record(f.results), details,
+    mint: t.id, name: clean(t.name), symbol, mcap: t.mcap ?? null, creator: t.dev ?? null, verified, danger, points,
     title: `${verified ? "VÉRIFIÉ" : "PAS VÉRIFIÉ"}${danger ? (verified ? ", mais attention" : ", risqué") : ""}`,
     advice: verified ? "Jupiter reconnaît ce token. Ça ne dit pas que son prix va monter."
       : danger ? `${danger} gros point(s) rouge(s). Mieux vaut ne pas acheter.`
@@ -106,7 +156,7 @@ export function asText(r: Report): string {
   return [
     `${r.danger ? "⛔" : r.verified ? "✅" : "⚠️"} ${r.title}`,
     `${r.name} (${r.symbol})${r.mcap === null ? "" : `, capitalisation ${fr(r.mcap)} $`}`,
-    r.advice, "", ...r.points.map((p) => `${icon[p.level]} ${p.text}`), "", r.mint,
+    r.advice, "", r.risk.title, ...r.risk.lines, "", ...r.record, "", ...r.details.map((d) => `${d.label} : ${d.value}`), "", ...r.points.map((p) => `${icon[p.level]} ${p.text}`), "", r.mint,
   ].join("\n");
 }
 
@@ -114,6 +164,8 @@ export interface ScanDeps {
   jupiter: Pick<Jupiter, "tokens" | "buy" | "sell">;
   rpc: Pick<Rpc, "call">;
   safety: Config["safety"];
+  stopLossPct: number;
+  results: () => number[];
   buyers: (mint: string) => string[];
   /** Vrai si le bot a une position ouverte : ses propres ventes passent d'abord. */
   trading: () => boolean;
@@ -125,7 +177,7 @@ export function createScanner(d: ScanDeps) {
   const search = async (q: string) => z.array(TokenInfo).parse(await d.jupiter.tokens(q));
   const roundTrip = async (ca: string): Promise<Facts["lossPct"]> => {
     if (d.trading()) return null;
-    try { return (1 - await d.jupiter.sell(ca, await d.jupiter.buy(ca, 0.1)) / 0.1) * 100; }
+    try { return (1 - await d.jupiter.sell(ca, await d.jupiter.buy(ca, STAKE)) / STAKE) * 100; }
     catch (e) { return e instanceof NoRouteError ? "no-route" : null; }
   };
   return async (text: string): Promise<Report> => {
@@ -140,7 +192,7 @@ export function createScanner(d: ScanDeps) {
       const [others, mint, lossPct] = await Promise.all([
         search(token.symbol).catch(() => null), getMintInfo(d.rpc, ca).catch(() => null), roundTrip(ca),
       ]);
-      return judge(token, { others, mint, lossPct, buyers: d.buyers(ca) }, d.safety, Date.now());
+      return judge(token, { others, mint, lossPct, buyers: d.buyers(ca), results: d.results() }, d.safety, d.stopLossPct, Date.now());
     } finally { busy = false; }
   };
 }

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
+import { Script } from "node:vm";
 import { ConfigSchema } from "../src/config.ts";
 import { Engine, gainPct } from "../src/engine.ts";
 import { newState } from "../src/store.ts";
@@ -55,4 +57,9 @@ test("tableau de bord : dit ce qui manque avant l'argent réel", () => {
   assert.deepEqual([see(true).missing, see(true).wallet, see(true).real], [[], "W", true]);
   for (let i = 0; i < 100; i++) board.journal({ type: "close", at: i * 86_400_000 / 6, pnlSol: 0.01 });
   assert.deepEqual(see(false).missing, []);
+});
+
+test("tableau de bord : le script de la page est valide", () => {
+  const page = readFileSync(new URL("../src/dashboard.html", import.meta.url), "utf8");
+  new Script(/<script>([\s\S]*)<\/script>/.exec(page)![1]!);
 });

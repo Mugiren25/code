@@ -6,11 +6,13 @@ import { join } from "node:path";
 import type { Charts, Mark } from "./charts.ts";
 import type { Config } from "./config.ts";
 import { gainPct, type Engine } from "./engine.ts";
+import type { Flow } from "./flow.ts";
+import type { Check } from "./history.ts";
 import { notReady } from "./real.ts";
 import type { Entry } from "./report.ts";
 import type { Report } from "./scan.ts";
 
-export type Action = "pause" | "resume" | "panic";
+export type Action = "pause" | "resume" | "panic" | "follow" | "unfollow";
 export interface JournalEntry extends Entry { mint?: string; name?: string; proceedsSol?: number; reason?: string }
 
 const mean = (l: number[]) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : null);
@@ -49,9 +51,11 @@ export class Board {
       .map((e) => ({ at: e.at ?? 0, side: e.type === "buy" ? "buy" as const : "sell" as const, who: "Bot", bot: true }));
   }
 
+  /** Gain ou perte de chaque trade terminé, en SOL. */
+  results() { return this.entries.flatMap((e) => (e.type === "close" && e.pnlSol !== undefined ? [e.pnlSol] : [])); }
   private lastAt(type: string) { return this.entries.findLast((e) => e.type === type)?.at ?? 0; }
 
-  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean, charts?: Charts, wallet?: string) {
+  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean, charts?: Charts, wallet?: string, flow?: Flow, checks: Check[] = []) {
     const s = engine.state, now = Date.now(), since = now - cfg.entry.windowMinutes * 60_000;
     const label = new Map(cfg.wallets.map((w) => [w.address, w.label]));
     const names = (list: string[]) => list.map((w) => label.get(w) ?? w.slice(0, 4));
@@ -80,7 +84,7 @@ export class Board {
       trades: closes.slice(-50).reverse().map((e) => ({ at: e.at, mint: e.mint, name: e.name, cost: e.costSol, pnl: e.pnlSol, why: e.why })),
       rejected: this.entries.reduce((n, e) => n + (e.type === "reject" ? 1 : 0), 0),
       rejects: this.entries.filter((e) => e.type === "reject").slice(-12).reverse().map((e) => ({ at: e.at, mint: e.mint, name: e.name, why: e.why })),
-      feed: this.feed.slice(0, 30),
+      feed: this.feed.slice(0, 30), flow: flow?.view() ?? null, checks,
       charts: charts?.view(this.chartMints(engine, charts), (m) => this.botMarks(m), now) ?? [],
     };
   }
@@ -94,7 +98,7 @@ export function allowed(req: Pick<IncomingMessage, "headers" | "method">, port: 
   return req.headers["x-bot"] === "1" && hosts.some((h) => req.headers.origin === `http://${h}`);
 }
 
-const ACTIONS = new Set(["pause", "resume", "panic"]);
+const ACTIONS = new Set(["pause", "resume", "panic", "follow", "unfollow"]);
 
 async function readText(req: IncomingMessage, max = 2000) {
   let text = "";
