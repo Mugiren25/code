@@ -306,11 +306,11 @@ function wall(t){
   box('#ffb938',sx-4,sy-3,9,7);box('#ffd891',sx-3,sy-4,7,1);box('#120a12',sx-2,sy-1,2,3);box('#120a12',sx+2,sy-1,2,3);return true;
 }
 function scene(){if(style==='bureau')return labels();if(style==='roue')return roue();if(style==='robot')return;$('sky').replaceChildren();style==='radar'?radar():rockets()}
-// Roue : la mascotte au centre, les 8 agents autour, les tokens à l'extérieur. Tout vient des données du bot.
+// Roue : l'emblème au centre, les 8 agents autour, les tokens à l'extérieur. Tout vient des données du bot.
 const ICON={wallets:'M3 8a3 3 0 0 1 3-3h11v3M3 8h15a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3ZM16 12.500h5v3h-5Z',signal:'M4 20V13M9 20V9M14 20V5M19 20V11',safe:'M12 3l8 3v6c0 5-4 8-8 9c-4-1-8-4-8-9V6ZM8.500 12l2.500 2.500l4.500-5',narr:'M4 5h16v11H11l-5 4v-4H4ZM8 9h8M8 12h5',size:'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0',open:'M12 3c4 3 5 7 4 12H8C7 10 8 6 12 3ZM8 11l-3 4v3l3-2M16 11l3 4v3l-3-2M10.500 18l1.500 3l1.500-3',exit:'M14 4H5v16h9M10 12h11M17 8l4 4l-4 4',risk:'M4 18a9 9 0 1 1 16 0M12 14l4-5M4 18h3M17 18h3'};
 for(const k in ICON)ICON[k]=new Path2D(ICON[k]);
 const TOK=['#34c27b','#ef5da8','#4d8df7','#f5a524','#8f6bff','#25b8a6','#f0525f','#2fb4e8'],colorOf=m=>TOK[([...m].reduce((n,x)=>Math.imul(n^x.charCodeAt(0),16777619)>>>0,2166136261)>>>13)%8];
-let toks=[],sparks=[],boom=null,seenTrade=null,seenBuy=null,lookAt=0;
+let toks=[],sparks=[],boom=null,seenTrade=null,seenBuy=null;
 const G={b:'#2f6bff',g:'#2fd67b',r:'#ff4d67',l:'#9b8cff',m:'#8b93a7',o:'#ff9a3d',ink:'#f4f6fb'};
 function wheelData(){
   const map=new Map(),put_=(mint,name,note,cls,kind)=>{if(!map.has(mint)&&map.size<8)map.set(mint,{mint,name:short((name||brief(mint)).replace(/^\$/,''),9),note,cls,kind,col:colorOf(mint)})};
@@ -338,15 +338,14 @@ function side(){
   const log=[...S.trades.map(x=>[x.at,/stop/i.test(x.why||'')?'STOP':'VENTE',x.pnl>0?'g':'r',x.mint,x.name,sign(x.pnl,3),tone(x.pnl),x.why]),...S.positions.map(x=>[x.openedAt,'ACHAT','b',x.mint,x.name,sol(x.cost,2),'',`avec ${x.buyers.join(', ')}`]),...S.rejects.map(x=>[x.at,'REFUS','m',x.mint,x.name===x.mint?'':x.name,'ignoré','',x.why])].sort((a,b)=>b[0]-a[0]).slice(0,40);
   $('log').replaceChildren(...log.map(([at,tag,c,mint,name,v,q,why])=>el('div','lg',el('span','',time(at)),el('span','tagb '+c,tag),el('b','',ball(mint),link(mint,name?short(name,14):'')),el('span','v '+q,v),el('p','','↳ '+short(why||'',90)))));
 }
-// Mascotte : trois barres penchées aux couleurs de Solana. r = demi-largeur, lx et ly = direction du regard.
-function mascot(g,x,y,r,lx,ly,happy,shut,t){
-  g.save();g.translate(x,y-(happy&&t?Math.abs(Math.sin(t*6))*r*.1:0));g.shadowBlur=0;g.lineJoin='round';g.lineCap='round';
-  const c=g.createLinearGradient(-.8*r,.8*r,.8*r,-.8*r);c.addColorStop(0,'#a04bff');c.addColorStop(.5,'#5b8df5');c.addColorStop(1,'#1ff0a0');
-  const bar=(cy,h,k,dx)=>{const w=.8*r,s=.2*r*k;g.fillStyle=g.strokeStyle=c;g.lineWidth=.13*r;g.beginPath();g.moveTo(-w+s+dx,cy-h);g.lineTo(w+s+dx-.12*r,cy-h);g.lineTo(w-s+dx-.12*r,cy+h);g.lineTo(-w-s+dx,cy+h);g.closePath();g.fill();g.stroke()},wave=i=>Math.sin(t*1.8+i*.9)*r*.035;
-  g.translate(.06*r,0);bar(-.64*r,.11*r,1,wave(0));bar(0,.27*r,-1,wave(1));bar(.64*r,.11*r,1,wave(2));
-  for(const k of [-1,1]){const X=k*.31*r+wave(1),Y=-.03*r;
-    if(happy||shut){g.strokeStyle='#0b1020';g.lineWidth=r*.09;g.beginPath();if(happy)g.arc(X,Y+.07*r,.15*r,Math.PI*1.1,Math.PI*1.9);else{g.moveTo(X-.14*r,Y);g.lineTo(X+.14*r,Y)}g.stroke()}
-    else{g.fillStyle='#fff';g.beginPath();g.ellipse(X,Y,.2*r,.25*r,0,0,Math.PI*2);g.fill();g.fillStyle='#0b1020';g.beginPath();g.ellipse(X+lx*.08*r,Y+ly*.1*r,.105*r,.13*r,0,0,Math.PI*2);g.fill();g.fillStyle='#fff';g.beginPath();g.arc(X+lx*.08*r+.035*r,Y+ly*.1*r-.05*r,.035*r,0,Math.PI*2);g.fill()}}
+// Emblème : trois barres penchées aux couleurs de Solana, avec un reflet lent. Gris quand le bot est en pause.
+function emblem(g,x,y,r,off,t){
+  g.save();g.translate(x,y);g.shadowBlur=0;g.lineJoin='round';
+  const c=g.createLinearGradient(-.8*r,.75*r,.8*r,-.75*r),q=(t%6)/6*3-1;
+  for(const [k,col] of off?[[0,'#4a5266'],[1,'#7a849b']]:[[0,'#9945ff'],[.5,'#5a86f0'],[1,'#14f195']])c.addColorStop(k,col);
+  g.beginPath();for(const [cy,k] of [[-.5,1],[0,-1],[.5,1]]){const w=.66*r,h=.13*r,e=.13*r*k,Y=cy*r;g.moveTo(-w+e,Y-h);g.lineTo(w+e,Y-h);g.lineTo(w-e,Y+h);g.lineTo(-w-e,Y+h);g.closePath()}
+  g.fillStyle=g.strokeStyle=c;g.lineWidth=.05*r;g.fill();g.stroke();
+  if(!off&&t&&q>0&&q<1){const X=(q*2.6-1.3)*r,l=g.createLinearGradient(X-.3*r,0,X+.3*r,.2*r);l.addColorStop(0,'#fff0');l.addColorStop(.5,'#ffffff70');l.addColorStop(1,'#fff0');g.fillStyle=l;g.fill()}
   g.restore();
 }
 const wx=$('wheel').getContext('2d');
@@ -377,11 +376,10 @@ function wheel(ms){
     g.shadowColor=k.col;g.shadowBlur=14;g.fillStyle='#0a0d14';g.beginPath();g.arc(X,Y,ti+3,0,P);g.fill();g.fillStyle=k.col;g.beginPath();g.arc(X,Y,ti,0,P);g.fill();line('#ffffffcc',2);g.stroke();g.fillStyle='#fff';g.beginPath();g.arc(X+ti*.5,Y-ti*.5,ti*.2,0,P);g.fill();
     txt(k.name.slice(0,2).toUpperCase(),X,Y+ti*.3,'#0a0d14',`800 ${Math.round(ti*.85)}px "Segoe UI",system-ui,sans-serif`);
     for(const [s,dy,col,w] of [[k.name,R<=190&&Math.sin(k.a)>.8?-ti-8:ti+16,G.ink,700],...(R>190?[[k.note,ti+31,k.cls==='good'?G.g:k.cls==='bad'?G.r:'#aab2c5',600]]:[])]){g.font=`${w} 12.5px "Cascadia Mono",Consolas,monospace`;g.textAlign='center';g.lineWidth=4;g.strokeStyle='#07090d';g.shadowBlur=0;g.strokeText(s,X,Y+dy);g.fillStyle=col;g.fillText(s,X,Y+dy)}}
-  // Mascotte. Elle regarde le token actif.
+  // Emblème du centre.
   const core=R*.2,q=S.watching[0]?Math.min(1,S.watching[0].buyers.length/S.minWallets):S.positions.length?1:0,mood=S.paused?G.m:up?G.g:G.r;line('#4b57a8',2,8);arc(core*1.18,0,P);line('#232a3a',5);arc(core*1.05,0,P);line(mood,5,16);if(q)arc(core*1.05,s0,s0+q*P);else if(!S.paused)arc(core*1.05,t*.8,t*.8+.9);
   g.shadowBlur=0;g.fillStyle='#0b1020';g.beginPath();g.arc(cx,cy,core*.95,0,P);g.fill();
-  const aim=src?tk.find(k=>k.mint===src.mint).a:sw;lookAt+=Math.atan2(Math.sin(aim-lookAt),Math.cos(aim-lookAt))*(calm.matches?1:.05);
-  mascot(g,cx+Math.cos(lookAt)*core*.05,cy+Math.sin(lookAt)*core*.04+core*.01,core*.76,Math.cos(lookAt),Math.sin(lookAt),boom||S.positions.some(p=>p.gain>=50),S.paused||(!calm.matches&&t%5<.13),calm.matches?0:t);
+  emblem(g,cx,cy,core*.84,S.paused,t);
   // Solde au bout de l'arc.
   {const [X,Y]=pt(s1,R*.96),s=nf(S.equity,2)+' SOL';g.font='700 13px "Cascadia Mono",Consolas,monospace';const w=g.measureText(s).width+16,x=Math.max(w/2+2,Math.min(W-w/2-2,X)),y=Math.max(14,Math.min(H-14,Y));g.fillStyle=ac;g.beginPath();g.roundRect(x-w/2,y-12,w,24,7);g.fill();txt(s,x,y+4.5,'#07090d','700 13px "Cascadia Mono",Consolas,monospace')}
   // Étincelles : seulement quand un vrai achat ou une vraie vente arrive.
