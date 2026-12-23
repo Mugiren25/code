@@ -3,7 +3,10 @@ import { once } from "node:events";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
-import { allowed, serve } from "../src/web.ts";
+import { ConfigSchema } from "../src/config.ts";
+import { Engine, gainPct } from "../src/engine.ts";
+import { newState } from "../src/store.ts";
+import { allowed, Board, serve, stats } from "../src/web.ts";
 
 test("tableau de bord : seule la page locale peut commander le bot", async () => {
   const acts: string[] = [];
@@ -25,4 +28,21 @@ test("tableau de bord : seule la page locale peut commander le bot", async () =>
   assert.deepEqual(acts, ["panic"]);
   assert.equal(allowed({ method: "GET", headers: {} }, port), false);
   server.close(); server.closeAllConnections();
+});
+
+test("tableau de bord : bilan et activité des wallets viennent des vraies données", () => {
+  assert.deepEqual(stats([]), { best: null, worst: null, avgWin: null, avgLoss: null, avg: null });
+  assert.deepEqual(stats([3, -1, 1, -3]), { best: 3, worst: -3, avgWin: 2, avgLoss: -2, avg: 0 });
+  const cfg = ConfigSchema.parse({ wallets: ["A", "B"].map((c) => ({ address: c.repeat(40), label: c })) });
+  const board = new Board("absent"), engine = new Engine(cfg, newState(10, 0), {} as never);
+  board.trade({ wallet: "A".repeat(40), side: "buy", at: 5 });
+  board.trade({ wallet: "A".repeat(40), side: "sell", at: 3 });
+  assert.deepEqual(board.snapshot(engine, cfg, false, true, false).walletList, [
+    { label: "A", at: 5, buys: 1, sells: 1 }, { label: "B", at: 0, buys: 0, sells: 0 },
+  ]);
+});
+
+test("gain d'une position : calculé sur ce qui reste à vendre", () => {
+  const p = { costSol: 1, initialRaw: "100", remainingRaw: "50", valueSol: 0.75 };
+  assert.equal(gainPct(p as never), 50);
 });

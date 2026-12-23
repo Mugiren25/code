@@ -73,7 +73,7 @@ export class Rpc {
   private retryMs: number;
   constructor(url: string, retryMs = 700) {
     this.url = url; this.retryMs = retryMs;
-    this.limiter = new RateLimiter(url.includes("api.mainnet-beta.solana.com") ? 300 : 100);
+    this.limiter = new RateLimiter(url.includes("api.mainnet-beta.solana.com") ? 300 : 130);
   }
   async call(method: string, params: unknown[]): Promise<unknown> {
     for (let attempt = 0; ; attempt++) {

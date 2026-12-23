@@ -90,6 +90,7 @@ async function main() {
       const before = state.cursors[address];
       try {
         await watcher.poll(address, state.cursors, (t) => {
+          screen.trade(t);
           void engine.onTrade(t).catch((e) => log(`Analyse : ${(e as Error).message}`));
         });
       } catch (e) { log(`Wallet ${label} : ${(e as Error).message}`); }

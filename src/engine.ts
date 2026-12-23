@@ -45,6 +45,9 @@ const sol = (n: number) => `${n.toFixed(4)} SOL`;
 const signed = (n: number) => `${n >= 0 ? "+" : ""}${sol(n)}`;
 const errText = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]!.slice(0, 200) : String(e));
 
+/** Gain en % de ce qui reste à vendre : c'est lui qui déclenche stop-loss et prises de profit. */
+export const gainPct = (p: Position) => (p.valueSol / (p.costSol * (Number(p.remainingRaw) / Number(p.initialRaw))) - 1) * 100;
+
 export class Engine {
   readonly state: State;
   private cfg: Config;
@@ -318,8 +321,7 @@ export class Engine {
       p.valueSol = this.net(await this.d.quoteSell(mint, remaining));
       p.noRouteSince = null;
       this.failures.delete(mint);
-      const basis = p.costSol * (Number(remaining) / Number(initial));
-      const gain = (p.valueSol / basis - 1) * 100;
+      const gain = gainPct(p);
 
       const live = this.d.live;
       if (live && (this.sellFailures.get(mint)?.retryAt ?? 0) > this.d.now()) return;

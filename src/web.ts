@@ -4,11 +4,17 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
-import type { Engine } from "./engine.ts";
+import { gainPct, type Engine } from "./engine.ts";
 import type { Entry } from "./report.ts";
 
 export type Action = "pause" | "resume" | "panic";
 export interface JournalEntry extends Entry { mint?: string; name?: string; proceedsSol?: number; reason?: string }
+
+const mean = (l: number[]) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : null);
+export function stats(pnls: number[]) {
+  const wins = pnls.filter((p) => p > 0), losses = pnls.filter((p) => p <= 0);
+  return { best: pnls.length ? pnls.reduce((a, b) => Math.max(a, b)) : null, worst: pnls.length ? pnls.reduce((a, b) => Math.min(a, b)) : null, avgWin: mean(wins), avgLoss: mean(losses), avg: mean(pnls) };
+}
 
 /** Garde en mémoire ce que la page affiche. */
 export class Board {
@@ -22,6 +28,14 @@ export class Board {
   }
   journal(entry: object) { this.entries.push(entry as JournalEntry); }
   log(text: string, at = Date.now()) { this.feed.unshift({ at, text }); this.feed.length = Math.min(this.feed.length, 80); }
+
+  /** Activité des wallets depuis le démarrage du bot. */
+  private seen = new Map<string, { at: number; buys: number; sells: number }>();
+  trade(t: { wallet: string; side: "buy" | "sell"; at: number }) {
+    const w = this.seen.get(t.wallet) ?? { at: 0, buys: 0, sells: 0 };
+    w.at = Math.max(w.at, t.at); w[t.side === "buy" ? "buys" : "sells"]++;
+    this.seen.set(t.wallet, w);
+  }
 
   private lastAt(type: string) { return this.entries.findLast((e) => e.type === type)?.at ?? 0; }
 
@@ -37,12 +51,14 @@ export class Board {
       equity: engine.equity(), cash: s.cashSol, startingSol: s.startingSol, today: engine.equity() - s.day.startEquity,
       wallets: cfg.wallets.length, minWallets: cfg.entry.minWallets, windowMinutes: cfg.entry.windowMinutes, maxPositions: cfg.entry.maxPositions,
       rules: {
-        positionSol: cfg.entry.positionSol, stopLossPct: cfg.exit.stopLossPct, takeProfits: cfg.exit.takeProfits.map((t) => t.gainPct),
+        positionSol: cfg.entry.positionSol, stopLossPct: cfg.exit.stopLossPct, takeProfits: cfg.exit.takeProfits, maxHoldMinutes: cfg.exit.maxHoldMinutes, safety: cfg.safety,
         maxDailyLossSol: cfg.risk.maxDailyLossSol, narrativeOn, narratives: s.day.narratives, narrativeMax: cfg.narrative.maxPerDay,
       },
+      walletList: cfg.wallets.map((w) => ({ label: w.label, ...(this.seen.get(w.address) ?? { at: 0, buys: 0, sells: 0 }) })),
+      stats: stats(closes.map((e) => e.pnlSol!)),
       lastBuyAt: this.lastAt("buy"), lastExitAt: Math.max(this.lastAt("close"), this.lastAt("partial")), lastRejectAt: this.lastAt("reject"),
       positions: Object.values(s.positions).map((p) => ({
-        mint: p.mint, name: p.symbol, openedAt: p.openedAt, cost: p.costSol, pnl: p.realizedSol + p.valueSol - p.costSol,
+        mint: p.mint, name: p.symbol, openedAt: p.openedAt, cost: p.costSol, pnl: p.realizedSol + p.valueSol - p.costSol, gain: gainPct(p),
         buyers: names(p.buyers), stuck: p.noRouteSince !== null,
       })),
       watching: Object.entries(s.signals).filter(([m]) => !s.positions[m])
