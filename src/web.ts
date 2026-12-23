@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Charts, Mark } from "./charts.ts";
 import type { Config } from "./config.ts";
 import { gainPct, type Engine } from "./engine.ts";
+import { notReady } from "./real.ts";
 import type { Entry } from "./report.ts";
 
 export type Action = "pause" | "resume" | "panic";
@@ -49,7 +50,7 @@ export class Board {
 
   private lastAt(type: string) { return this.entries.findLast((e) => e.type === type)?.at ?? 0; }
 
-  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean, charts?: Charts) {
+  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean, charts?: Charts, wallet?: string) {
     const s = engine.state, now = Date.now(), since = now - cfg.entry.windowMinutes * 60_000;
     const label = new Map(cfg.wallets.map((w) => [w.address, w.label]));
     const names = (list: string[]) => list.map((w) => label.get(w) ?? w.slice(0, 4));
@@ -57,7 +58,7 @@ export class Board {
     let total = 0;
     const curve = closes.map((e) => ({ at: e.at ?? 0, name: e.name ?? "", pnl: e.pnlSol!, total: (total += e.pnlSol!) }));
     return {
-      now, real, live, paused: s.paused, halted: s.day.halted,
+      now, real, wallet, missing: real ? [] : notReady(this.entries), live, paused: s.paused, halted: s.day.halted,
       equity: engine.equity(), cash: s.cashSol, startingSol: s.startingSol, today: engine.equity() - s.day.startEquity,
       wallets: cfg.wallets.length, minWallets: cfg.entry.minWallets, windowMinutes: cfg.entry.windowMinutes, maxPositions: cfg.entry.maxPositions,
       rules: {

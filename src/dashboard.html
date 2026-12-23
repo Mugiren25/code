@@ -61,17 +61,19 @@ body[data-style=bureau] .p-scene{aspect-ratio:352/216;align-self:start;width:100
 #kbox{position:relative;flex:1;min-height:330px}#candles{position:absolute;inset:0;width:100%;height:100%;display:block}#ktip{position:absolute;top:0;left:0;pointer-events:none;background:var(--deep);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:13px;white-space:nowrap}#why{margin:8px 0 0;font-size:13.5px;color:var(--mut)}
 dl{margin:0;display:grid;grid-template-columns:1fr auto}dl>*{margin:0;padding:7px 0;border-top:1px solid var(--line)}dt{color:var(--mut);font-size:13.5px;padding-right:12px}dd{text-align:right;font-weight:600;font-size:14px;white-space:nowrap}
 #wal{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;max-height:330px;overflow:auto}#wal div{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px}#wal span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#wal span:last-child{color:var(--mut);white-space:nowrap}#wal .hot span{color:var(--amb)}
+#money{position:sticky;top:0;z-index:5;background:#e0301e;color:#fff;font-weight:700;padding:9px 16px;text-align:center}#ready{margin:10px 0 0;font-size:14px;color:var(--mut)}#ready.good{color:var(--good)}
 #hint{margin:10px 0 0;color:var(--mut);font-size:13px}
 @media(max-width:1080px){body[data-style]{--areas:"scene scene scene scene scene scene" "live live live live live live" "hub hub hub hub hub hub" "chart chart chart chart chart chart" "pos pos pos watch watch watch" "stats stats stats rules rules rules" "wal wal wal rules rules rules" "trades trades trades rej rej rej" "feed feed feed feed feed feed"}}
 @media(max-width:700px){.grid{display:flex;flex-direction:column}.p-scene{order:-3}.p-live{order:-3}.p-hub{order:-2}.p-chart{order:-1}.bar{flex-direction:column;align-items:stretch}#styles button{flex:1;padding:0 4px}.p-scene{min-height:420px;flex:none!important}body:not([data-style=robot]) #hub{grid-template-columns:1fr 1fr}.tag,.bub{display:none}#bal{text-align:left;width:100%}#cbox{height:280px;flex:none!important}#hub{height:auto;grid-template-columns:1fr 1fr;gap:12px 10px}#core{grid-column:1/-1;order:-1}.side{gap:10px}#L .ag.ag:nth-child(n),#R .ag.ag:nth-child(n){margin:0;grid-template-columns:34px 1fr;padding:8px;gap:0 8px;min-height:92px}.ag svg{width:34px;height:34px}.ag b{font-size:15px}.ag span{font-size:13px}#lines{display:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style></head><body>
 <div id="off" hidden>Le bot ne répond plus. Rien n'est surveillé : relance « 1 Demarrer le bot ».</div>
+<div id="money" hidden></div>
 <div class="w"><header><div class="id"><h1>Bot memecoin</h1><p><span id="mode"></span><span id="state" role="status"></span></p></div>
 <div class="btns"><button id="pause"></button><button id="panic">Tout vendre</button></div>
 <div id="bal"><div id="eq"></div><div id="day"></div></div></header>
 <div class="bar"><div id="styles" role="group" aria-label="Style de la page"></div><div id="ticker"></div></div>
-<div class="panel"><h2><span id="ptext"></span><span id="pstat"></span></h2><div id="prog"></div></div>
+<div class="panel"><h2><span id="ptext"></span><span id="pstat"></span></h2><div id="prog"></div><p id="ready"></p></div>
 <div class="grid">
 <section class="panel p-scene"><svg id="sky" role="img"></svg><div id="sweep" aria-hidden="true"></div><div class="office"><canvas id="office" width="352" height="216" role="img" aria-label="Le bureau des 8 agents du bot"></canvas><div id="tags"></div></div></section>
 <section class="panel p-live"><h2><span>Charts en direct</span><span id="ccount"></span></h2><div id="ctabs"></div><div id="cinfo"></div><div id="kbox"><svg id="candles" role="img" tabindex="0"></svg><div id="ktip" hidden></div></div><p id="why"></p></section>
@@ -306,6 +308,8 @@ function show(){
   const all=S.equity-S.startingSol,B=document.body.classList;B.toggle('real',S.real);B.toggle('paused',S.paused||S.halted);B.toggle('neg',Math.round(all*1e3)<0);document.title=(S.real?'ARGENT RÉEL · ':'')+'Bot memecoin';
   $('mode').textContent=S.real?'ARGENT RÉEL':'Simulation, argent fictif';
   $('state').textContent=S.paused?'Achats en pause':S.halted?'Achats bloqués jusqu’à demain':'Actif, sur Solana';
+  $('money').hidden=!S.real;if(S.real)$('money').textContent=`ARGENT RÉEL : le bot dépense de vrais SOL. Wallet ${S.wallet.slice(0,4)}…${S.wallet.slice(-4)}`;
+  if(S.real)set('ready',`Achats bloqués après ${sol(S.rules.maxDailyLossSol,2)} perdus dans la journée.`);else set('ready',S.missing.length?`Avant l’argent réel, il manque : ${S.missing.join(' ; ')}.`:'La simulation atteint les critères conseillés pour l’argent réel. Ça ne garantit pas la suite.',S.missing.length?'':'good');
   $('pause').textContent=S.paused?'Reprendre les achats':'Mettre en pause';
   $('eq').replaceChildren(nf(S.equity,3),el('small','','SOL'));set('day',sign(S.today)+' aujourd’hui',tone(Math.round(S.today*1e4)));set('all',sign(all,3),tone(Math.round(all*1e3)));
   $('ptext').textContent=S.closed<100?`${S.closed} trades sur 100 avant de juger`:`${S.closed} trades terminés`;$('pstat').textContent=S.closed?`${S.won} gagnés, ${S.closed-S.won} perdus`:'';
@@ -322,7 +326,7 @@ function show(){
 async function load(){try{const r=await fetch('/state');if(!r.ok)throw 0;S=await r.json();misses=0;$('off').hidden=true;show()}catch{if(++misses>1)$('off').hidden=false}}
 const act=async a=>{try{await fetch('/'+a,{method:'POST',headers:{'x-bot':'1'}})}catch{}load()};
 $('pause').onclick=()=>S&&act(S.paused?'resume':'pause');
-$('panic').onclick=()=>confirm('Vendre toutes les positions et mettre les achats en pause ?')&&act('panic');
+$('panic').onclick=()=>confirm((S?.real?'ARGENT RÉEL. ':'')+'Vendre toutes les positions et mettre les achats en pause ?')&&act('panic');
 const c=$('chart');c.onpointermove=e=>{if(!S?.curve.length)return;const r=c.getBoundingClientRect();hover=Math.max(1,Math.min(S.curve.length,Math.round((e.clientX-r.left)/(r.width-70)*S.curve.length)));draw()};
 c.onpointerleave=c.onblur=()=>{hover=-1;if(S)draw()};
 c.onkeydown=e=>{const k={ArrowLeft:-1,ArrowRight:1}[e.key];if(!k||!S?.curve.length)return;e.preventDefault();hover=Math.max(1,Math.min(S.curve.length,(hover<1?S.curve.length+(k<0?1:0):hover)+k));draw()};

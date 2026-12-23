@@ -46,3 +46,13 @@ test("gain d'une position : calculé sur ce qui reste à vendre", () => {
   const p = { costSol: 1, initialRaw: "100", remainingRaw: "50", valueSol: 0.75 };
   assert.equal(gainPct(p as never), 50);
 });
+
+test("tableau de bord : dit ce qui manque avant l'argent réel", () => {
+  const cfg = ConfigSchema.parse({ wallets: ["A", "B"].map((c) => ({ address: c.repeat(40), label: c })) });
+  const engine = new Engine(cfg, newState(10, 0), {} as never), board = new Board("absent");
+  const see = (real: boolean) => board.snapshot(engine, cfg, real, true, false, undefined, real ? "W" : undefined);
+  assert.equal(see(false).missing.length, 3);
+  assert.deepEqual([see(true).missing, see(true).wallet, see(true).real], [[], "W", true]);
+  for (let i = 0; i < 100; i++) board.journal({ type: "close", at: i * 86_400_000 / 6, pnlSol: 0.01 });
+  assert.deepEqual(see(false).missing, []);
+});
