@@ -2,6 +2,7 @@
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { NoRouteError, type Jupiter } from "./market.ts";
+import { PLATFORM_TOKENS, type Found } from "./questions.ts";
 import { getMintInfo, riskyExtensions } from "./safety.ts";
 import type { Rpc } from "./solana.ts";
 
@@ -14,6 +15,15 @@ export const TokenInfo = z.object({
   audit: z.object({ topHoldersPercentage: num, devBalancePercentage: num, devMints: num, isSus: bool }).nullable().optional(),
 });
 export type TokenInfo = z.infer<typeof TokenInfo>;
+/** Recherche Jupiter par symbole, avec le token lui-même en plus s'il manque. */
+export async function searchJupiter(jupiter: Pick<Jupiter, "tokens">, symbol: string, mint: string): Promise<Found[]> {
+  const search = async (q: string) => z.array(TokenInfo).parse(await jupiter.tokens(q)), list = await search(symbol);
+  if (!list.some((t) => t.id === mint)) list.push(...await search(mint).catch(() => []));
+  return list.map((t) => ({
+    id: t.id, name: t.name, symbol: t.symbol, mcap: t.mcap ?? 0, liquidity: t.liquidity ?? 0, verified: t.isVerified === true,
+    createdAt: Date.parse(t.firstPool?.createdAt ?? t.createdAt ?? "") || null, devMints: t.audit?.devMints ?? null,
+  }));
+}
 export type Level = "good" | "warn" | "bad";
 export interface Report {
   mint: string; name: string; symbol: string; mcap: number | null; creator: string | null; verified: boolean; danger: number;
@@ -110,7 +120,8 @@ export function judge(t: TokenInfo, f: Facts, cfg: Config["safety"], stopLossPct
   else add(a.topHoldersPercentage <= cfg.maxTop10Pct ? "good" : verified ? "warn" : "bad", `Les plus gros détenteurs ont ${fr(a.topHoldersPercentage, 1)} % des tokens`);
   const dev = a?.devBalancePercentage ?? 0;
   if (dev >= 0.1) add(dev > 5 ? "bad" : "warn", `Le créateur garde ${fr(dev, 1)} % des tokens`);
-  if ((a?.devMints ?? 0) >= 10) add("warn", `Le créateur a déjà lancé ${fr(a!.devMints!)} tokens`);
+  const mints = a?.devMints ?? 0;
+  if (mints >= 10 && mints <= PLATFORM_TOKENS) add("warn", `Le créateur a déjà lancé ${fr(mints)} tokens`);
   if (a?.isSus) add("bad", "Signalé comme suspect par Jupiter");
   if (t.holderCount != null) add(t.holderCount < 200 ? "warn" : "good", `${fr(t.holderCount)} détenteurs`);
 

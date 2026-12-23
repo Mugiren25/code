@@ -36,6 +36,13 @@ En haut de la page, choisis le réseau, colle les adresses `0x` à étudier, enr
 
 La case « Vérifier un token » marche aussi sur ces réseaux (CoinGecko, GoPlus, DexScreener), avec un historique par réseau (`data/<réseau>/ca.json`).
 
+## Les 3 questions avant d'acheter
+1. **D'autres vont-ils acheter ?** Refus si le ticker a déjà été fait au moins 10 fois avant, ou si le créateur a lancé 20 tokens ou plus (Solana ; au-delà de 1000, c'est le compte d'une plateforme, ignoré). Un wallet à plus de 10 % était déjà refusé.
+2. **Quel est mon prix ?** La capitalisation est notée au premier achat repéré. Refus au-delà de +30 %, ou après une hausse de plus de 50 % en 5 minutes.
+3. **Est-ce la bonne version ?** Refus si un token au même ticker ou au même nom est plus gros, avec une vraie liquidité.
+
+Les seuils se changent dans `config.json`, partie `questions` (`"enabled": false` pour tout couper). Un token vérifié par Jupiter passe les questions 1 et 3.
+
 ## Argent, stop loss et take profit
 Par défaut, le bot règle seul la mise (10 % du solde) et la perte maximum du jour (15 % du solde), sans dépasser `config.json` ou les limites de l'activation réelle. Le stop loss et les take profit viennent de `config.json`. Sur la page, décoche « Le bot règle tout seul » pour tout choisir. La protection (`exit.protectAfterPct`) vend un trade qui a bien monté s'il revient au prix d'achat. Rien de tout ça n'empêche une perte. En mode réel, les dépôts et retraits sont détectés seuls quand aucun trade n'est ouvert.
 

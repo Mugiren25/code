@@ -13,7 +13,8 @@ import { getPairs, Jupiter } from "./market.ts";
 import { createNarrative } from "./narrative.ts";
 import { isAuto, loadReal, notReady, REAL_DIR, stopAuto } from "./real.ts";
 import { evaluateSafety, getSafetyFacts } from "./safety.ts";
-import { asText, createScanner } from "./scan.ts";
+import { askCopies, dexSearches, gather } from "./questions.ts";
+import { asText, createScanner, searchJupiter } from "./scan.ts";
 import { Rpc, WalletWatcher } from "./solana.ts";
 import { newState, Store } from "./store.ts";
 import { RealSetup } from "./switch.ts";
@@ -56,6 +57,7 @@ async function main() {
   const engine = new Engine(cfg, state, {
     getPairs,
     checkSafety: async (mint, pairs) => evaluateSafety(await getSafetyFacts(rpc, mint, pairs), cfg.safety),
+    askCopies: async (mint, pair) => askCopies(mint, pair, await gather([searchJupiter(jupiter, pair.symbol, mint), ...dexSearches(pair, "solana")]), cfg.questions, cfg.safety.minLiquidityUsd),
     narrative,
     quoteBuy: (m, s) => jupiter.buy(m, s),
     quoteSell: (m, r) => jupiter.sell(m, r),

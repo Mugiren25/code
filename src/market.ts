@@ -9,7 +9,7 @@ const PairSchema = z.object({
   baseToken: z.object({ address: z.string(), name: z.string(), symbol: z.string() }),
   liquidity: z.object({ usd: num }).nullable().optional(),
   volume: z.object({ h24: num }).nullable().optional(),
-  fdv: num, pairCreatedAt: num,
+  fdv: num, pairCreatedAt: num, priceChange: z.object({ m5: num }).nullable().optional(),
   info: z.object({
     websites: z.array(z.object({ url: z.string() })).nullable().optional(),
     socials: z.array(z.object({ url: z.string().optional() })).nullable().optional(),
@@ -23,7 +23,7 @@ export function parsePairs(raw: unknown, mint: string): Pair[] {
     .map((p) => ({
       address: p.pairAddress, name: p.baseToken.name, symbol: p.baseToken.symbol,
       liquidityUsd: p.liquidity?.usd ?? null, fdvUsd: p.fdv ?? null,
-      volume24hUsd: p.volume?.h24 ?? null, createdAt: p.pairCreatedAt ?? null,
+      volume24hUsd: p.volume?.h24 ?? null, createdAt: p.pairCreatedAt ?? null, change5m: p.priceChange?.m5 ?? null,
       links: [...(p.info?.websites ?? []), ...(p.info?.socials ?? [])].flatMap((l) => l.url ? [l.url] : []),
     }))
     .sort((a, b) => (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1));

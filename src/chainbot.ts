@@ -8,6 +8,7 @@ import { Engine, type Deps } from "./engine.ts";
 import { EvmMarket, EvmRpc, EvmWatcher, type EvmChain } from "./evm.ts";
 import { createEvmScanner } from "./evmscan.ts";
 import { History } from "./history.ts";
+import { askCopies, dexSearches, gather } from "./questions.ts";
 import type { Report } from "./scan.ts";
 import { newState, Store } from "./store.ts";
 import { SUGGESTED } from "./suggested.ts";
@@ -81,7 +82,8 @@ export class ChainBot {
     // En pause au départ : le bot observe, et ne trade qu'après le clic sur « Activer les trades auto ».
     const state = this.store.load() ?? { ...newState(chain.start, Date.now()), paused: true };
     this.engine = new Engine(this.cfg, state, {
-      getPairs: (m) => market.getPairs(m), checkSafety: (m, p) => market.check(m, p, this.cfg.safety), narrative: o.narrative,
+      getPairs: (m) => market.getPairs(m), checkSafety: (m, p) => market.check(m, p, this.cfg.safety),
+      askCopies: async (m, p) => askCopies(m, p, await gather(dexSearches(p, chain.dex)), this.cfg.questions, this.cfg.safety.minLiquidityUsd), narrative: o.narrative,
       quoteBuy: (m, s) => market.buy(m, s), quoteSell: (m, r) => market.sell(m, r),
       save: (s) => this.store.save(s), journal: (e) => { this.store.journal(e); this.board.journal(e); },
       notify: (text) => { log(text); o.send?.(`${chain.name}\n${text}`); }, log, now: Date.now, unit: chain.unit,

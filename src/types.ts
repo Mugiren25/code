@@ -17,6 +17,8 @@ export interface Pair {
   fdvUsd: number | null;
   volume24hUsd: number | null;
   createdAt: number | null;
+  /** Variation du prix sur 5 minutes, en %. */
+  change5m?: number | null;
   links: string[];
 }
 
@@ -55,6 +57,8 @@ export interface State {
   day: { date: string; startEquity: number; halted: boolean; narratives: number };
   cursors: Record<string, string>;
   signals: Record<string, { wallet: string; at: number }[]>;
+  /** Valorisation au premier achat repéré : le prix de référence du bot. */
+  firstFdv?: Record<string, number>;
   positions: Record<string, Position>;
   cooldowns: Record<string, number>;
   pendingBuys?: Record<string, PendingBuy>;

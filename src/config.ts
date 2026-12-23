@@ -31,6 +31,15 @@ export const ConfigSchema = z.strictObject({
     maxSingleHolderPct: pct.default(10),
     maxRoundTripLossPct: pct.default(15),
   }).prefault({}),
+  /** Les 3 questions posées avant chaque achat. */
+  questions: z.strictObject({
+    enabled: z.boolean().default(true),
+    /** Tokens plus anciens avec le même ticker. */
+    maxOlderCopies: z.number().int().min(1).default(10),
+    maxCreatorTokens: z.number().int().min(1).default(20),
+    maxRise5mPct: z.number().positive().default(50),
+    maxRiseSinceSignalPct: z.number().positive().default(30),
+  }).prefault({}),
   narrative: z.strictObject({
     blockBelow: z.number().min(0).max(100).default(40),
     fullSizeFrom: z.number().min(0).max(100).default(70),

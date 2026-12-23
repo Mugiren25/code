@@ -69,7 +69,7 @@ export class Board {
       equity: engine.equity(), cash: s.cashSol, startingSol: s.startingSol, today: engine.equity() - s.day.startEquity,
       wallets: cfg.wallets.length, minWallets: cfg.entry.minWallets, windowMinutes: cfg.entry.windowMinutes, maxPositions: cfg.entry.maxPositions,
       rules: {
-        ...engine.settings(), positionSol: cfg.entry.positionSol, stopLossPct: cfg.exit.stopLossPct, takeProfits: cfg.exit.takeProfits, maxHoldMinutes: cfg.exit.maxHoldMinutes, safety: cfg.safety,
+        ...engine.settings(), positionSol: cfg.entry.positionSol, stopLossPct: cfg.exit.stopLossPct, takeProfits: cfg.exit.takeProfits, maxHoldMinutes: cfg.exit.maxHoldMinutes, safety: cfg.safety, questions: cfg.questions,
         maxDailyLossSol: cfg.risk.maxDailyLossSol, narrativeOn, narratives: s.day.narratives, narrativeMax: cfg.narrative.maxPerDay,
       },
       walletList: cfg.wallets.map((w) => ({ label: w.label, ...(this.seen.get(w.address) ?? { at: 0, buys: 0, sells: 0 }) })),

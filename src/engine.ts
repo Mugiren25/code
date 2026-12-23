@@ -3,6 +3,7 @@ import { NoRouteError } from "./market.ts";
 import { sleep } from "./http.ts";
 import { dayOf } from "./store.ts";
 import { UncertainError } from "./trader.ts";
+import { askPrice, type Answers } from "./questions.ts";
 import type { NarrativeResult, Pair, PendingBuy, Position, State, WalletTrade } from "./types.ts";
 
 const MIN = 60_000;
@@ -29,6 +30,8 @@ export interface Deps {
   getPairs(mint: string): Promise<Pair[]>;
   /** Raisons de refus ; vide = accepté. Une erreur bloque l'achat. */
   checkSafety(mint: string, pairs: Pair[]): Promise<string[]>;
+  /** Copies, créateur et bonne version. Une erreur bloque l'achat. */
+  askCopies?(mint: string, pair: Pair): Promise<Answers>;
   /** null = pas de clé API. */
   narrative: ((pair: Pair) => Promise<NarrativeResult>) | null;
   quoteBuy(mint: string, sol: number): Promise<bigint>;
@@ -189,7 +192,15 @@ export class Engine {
     signals[t.mint] = [...(signals[t.mint] ?? []).filter((s) => s.wallet !== t.wallet), { wallet: t.wallet, at: t.at }];
     this.d.save(this.state);
     this.d.log(`${this.labels.get(t.wallet) ?? t.wallet} achète ${t.mint}`);
+    if (this.liveBuyers(t.mint).length < this.cfg.entry.minWallets) void this.setPrice(t.mint);
     await this.tryEnter(t.mint);
+  }
+
+  /** Note la valorisation au premier achat repéré. Sans réponse, elle sera notée au moment d'acheter. */
+  private async setPrice(mint: string, pairs?: Pair[]) {
+    if (this.state.firstFdv?.[mint]) return;
+    const fdv = (pairs ?? await this.d.getPairs(mint).catch(() => []))[0]?.fdvUsd;
+    if (fdv && !this.state.firstFdv?.[mint]) (this.state.firstFdv ??= {})[mint] = fdv;
   }
 
   private liveBuyers(mint: string): string[] {
@@ -234,8 +245,14 @@ export class Engine {
       const pair = pairs[0];
       if (!pair) return this.reject(mint, name, "aucune pool connue", RETRY_AFTER_ERROR_MS);
       name = pair.symbol.replace(/\s+/g, " ").slice(0, 30);
+      const q = this.cfg.questions;
+      await this.setPrice(mint, pairs);
+      const price = q.enabled ? askPrice(pair, this.state.firstFdv?.[mint] ?? null, q) : [];
+      if (price.length) return this.reject(mint, name, price.join(" ; "));
       const problems = await this.d.checkSafety(mint, pairs);
       if (problems.length) return this.reject(mint, name, problems.join(" ; "));
+      const copies = q.enabled ? await this.d.askCopies?.(mint, pair) : undefined;
+      if (copies?.problems.length) return this.reject(mint, name, copies.problems.join(" ; "));
 
       const n = await this.rateNarrative(pair);
       if (n.score !== null && n.score < this.cfg.narrative.blockBelow) return this.reject(mint, name, n.text);
@@ -255,7 +272,7 @@ export class Engine {
 
       const buyers = this.liveBuyers(mint);
       const cost = size + this.cfg.costs.networkFeeSol;
-      const reason = `${buyers.map((w) => this.labels.get(w) ?? w).join(", ")} ont acheté. ${n.text}`;
+      const reason = `${buyers.map((w) => this.labels.get(w) ?? w).join(", ")} ont acheté. ${copies ? `${copies.text} ` : ""}${n.text}`;
       if (this.d.live) return await this.track(this.liveBuy(this.d.live, mint, size, { at: this.d.now(), name, costSol: cost, buyers, reason }));
       this.open(mint, { at: this.d.now(), name, costSol: cost, buyers, reason }, raw, cost, back * keep);
     } catch (e) {
@@ -516,6 +533,7 @@ export class Engine {
       const live = list.filter((s) => s.at >= since);
       if (live.length) this.state.signals[m] = live; else delete this.state.signals[m];
     }
+    for (const m of Object.keys(this.state.firstFdv ?? {})) if (!this.state.signals[m]) delete this.state.firstFdv![m];
     for (const [m, until] of Object.entries(this.state.cooldowns)) if (until <= this.d.now()) delete this.state.cooldowns[m];
   }
 

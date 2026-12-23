@@ -17,6 +17,7 @@
   },
   "risk": { "maxDailyLossSol": 0.5 },
   "safety": { "minLiquidityUsd": 15000, "maxTop10Pct": 30, "maxSingleHolderPct": 10, "maxRoundTripLossPct": 15 },
+  "questions": { "enabled": true, "maxOlderCopies": 10, "maxCreatorTokens": 20, "maxRise5mPct": 50, "maxRiseSinceSignalPct": 30 },
   "narrative": { "blockBelow": 40, "fullSizeFrom": 70, "webSearch": true, "maxPerDay": 50 },
   "costs": { "slippagePct": 2, "networkFeeSol": 0.002 }
 }

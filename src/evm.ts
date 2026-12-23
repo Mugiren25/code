@@ -148,7 +148,7 @@ export class EvmWatcher {
 const num = z.number().nullable().optional();
 const Pairs = z.array(z.object({
   pairAddress: z.string(), baseToken: z.object({ address: z.string(), name: z.string(), symbol: z.string() }), priceUsd: z.coerce.number().nullable().optional(),
-  liquidity: z.object({ usd: num }).nullable().optional(), volume: z.object({ h24: num }).nullable().optional(), fdv: num, pairCreatedAt: num,
+  liquidity: z.object({ usd: num }).nullable().optional(), volume: z.object({ h24: num }).nullable().optional(), fdv: num, pairCreatedAt: num, priceChange: z.object({ m5: num }).nullable().optional(),
   info: z.object({ websites: z.array(z.object({ url: z.string() })).nullable().optional(), socials: z.array(z.object({ url: z.string().optional() })).nullable().optional() }).nullable().optional(),
 }));
 
@@ -214,7 +214,7 @@ export class EvmMarket {
   async getPairs(token: string): Promise<Pair[]> {
     return (await this.fetchPairs(token)).map((p) => ({
       address: p.pairAddress, name: p.baseToken.name, symbol: p.baseToken.symbol, liquidityUsd: p.liquidity?.usd ?? null, fdvUsd: p.fdv ?? null,
-      volume24hUsd: p.volume?.h24 ?? null, createdAt: p.pairCreatedAt ?? null, links: [...(p.info?.websites ?? []), ...(p.info?.socials ?? [])].flatMap((l) => l.url ? [l.url] : []),
+      volume24hUsd: p.volume?.h24 ?? null, createdAt: p.pairCreatedAt ?? null, change5m: p.priceChange?.m5 ?? null, links: [...(p.info?.websites ?? []), ...(p.info?.socials ?? [])].flatMap((l) => l.url ? [l.url] : []),
     }));
   }
   private async ethUsd() {
