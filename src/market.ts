@@ -29,7 +29,7 @@ export function parsePairs(raw: unknown, mint: string): Pair[] {
     .sort((a, b) => (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1));
 }
 
-const dexLimiter = new RateLimiter(250);
+export const dexLimiter = new RateLimiter(250);
 export async function getPairs(mint: string): Promise<Pair[]> {
   return parsePairs(await fetchJson("DexScreener", `https://api.dexscreener.com/tokens/v1/solana/${mint}`, {}, { limiter: dexLimiter }), mint);
 }

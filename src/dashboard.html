@@ -42,7 +42,7 @@ a{color:inherit;text-underline-offset:3px;text-decoration-color:var(--mut)}.good
 #trades{max-height:640px;overflow:auto}#rejects{max-height:300px;overflow:auto}#feed{list-style:none;margin:0;padding:0;font-size:13.5px;color:var(--mut);max-height:300px;overflow:auto}#feed li{display:grid;grid-template-columns:52px 1fr;padding:4px 0;overflow-wrap:anywhere}
 #off{background:var(--bad);color:#0d0807;font-weight:700;padding:10px 16px}[hidden]{display:none!important}
 #styles{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:11px;background:var(--deep)}#styles button{border:0;background:none;color:var(--mut);min-height:40px;padding:0 13px;border-radius:7px}#styles button[aria-pressed=true]{background:var(--amb);color:#120a12}
-.grid{display:grid;gap:12px;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-areas:var(--pre) var(--areas)}.p-ca{grid-area:ca}.p-prog{grid-area:prog}.grid>.p-rm{grid-area:rm;display:block}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-areas:var(--net) var(--pre) var(--areas)}.p-ca{grid-area:ca}.p-prog{grid-area:prog}.grid>.p-rm{grid-area:rm;display:block}
 .grid>*{display:flex;flex-direction:column}.p-chart{grid-area:chart}.p-hub{grid-area:hub}.p-scene{grid-area:scene;padding:0;overflow:hidden;position:relative}.p-stats{grid-area:stats}.p-rules{grid-area:rules}.p-wal{grid-area:wal}.p-pos{grid-area:pos}.p-watch{grid-area:watch}.p-trades{grid-area:trades}.p-rej{grid-area:rej}.p-feed{grid-area:feed}
 body{--pre:"ca ca ca ca ca ca" "prog prog prog prog prog prog" "rm rm rm rm rm rm";--areas:"chart chart chart hub hub hub" "live live live live wal wal" "stats stats rules rules trades trades" "pos pos watch watch trades trades" "rej rej rej feed feed feed"}
 body[data-style=robot] .p-scene{display:none}body[data-style=roue]{--pre: ;--areas:"scene scene scene scene scene scene" "live live live live feed feed" "ca ca ca ca ca ca" "prog prog prog prog prog prog" "rm rm rm rm rm rm" "hub hub hub hub hub hub" "chart chart chart chart stats stats" "pos pos watch watch trades trades" "wal wal rules rules rej rej"}
@@ -66,6 +66,10 @@ body[data-style=bureau] .p-scene{aspect-ratio:352/216;align-self:start;width:100
 .posb{border:1px solid #ff9a3d;border-radius:10px;padding:11px 12px;background:#ff9a3d0d;display:grid;gap:4px}.posb.flat{border-color:var(--line);background:none}.posb>span{font-size:13px;color:var(--mut)}.pbar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:4px}.pbar i{display:block;height:100%;background:#ff9a3d}.roue .ends{display:flex;justify-content:space-between}
 #log{max-height:520px;overflow:auto}#log:not(:empty)+#feed{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;max-height:150px}.lg{display:grid;grid-template-columns:42px 58px minmax(0,1fr) auto;gap:3px 9px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px}.lg>span:first-child{color:var(--mut)}.lg p{grid-column:1/-1;margin:0;color:var(--mut);overflow-wrap:anywhere}.lg .v{font-weight:700;white-space:nowrap}.lg b{font-size:14px}.tagb{text-align:center;border-radius:5px;padding:2px 0;font-weight:700;font-size:12px;color:#fff;background:#3a4256}.tagb.b{background:#2563eb}.tagb.g{background:#12803f}.tagb.r{background:#c9263f}
 #card{width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--up);color:var(--ink)}#card::backdrop{background:#000b}#card h2{margin:0 0 12px}#cardc{width:100%;display:block;border-radius:10px}.cf{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:14px}.cf label{flex:1 1 200px;display:grid;gap:5px;font-size:14px}.cf input[type=text]{width:100%;min-height:44px;padding:0 14px;font:inherit;color:var(--ink);background:var(--deep);border:1px solid var(--mut);border-radius:9px}.cf input:focus-visible{outline:2px solid var(--amb);outline-offset:2px}#cdl{background:var(--amb);color:#0b1020;font-weight:700}#cmsg{margin:10px 0 0;font-size:13.5px;color:var(--mut)}.shr{min-height:32px;padding:0 11px;font-size:13px;justify-self:start}.lg:has(.shr) p{grid-column:1/4}.lg .shr{grid-column:4;justify-self:end}
+#nets{display:flex;flex-wrap:wrap;gap:8px}#nets button{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 16px 6px 10px;background:var(--deep);text-align:left}#nets button[aria-pressed=true]{border-color:var(--amb);background:var(--up)}#nets canvas{width:34px;height:34px;flex:none}#nets small{display:block;font:400 12.5px "Cascadia Mono",Consolas,monospace;color:var(--mut)}
+.p-net{grid-area:net}#ng{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:18px 28px}#nf label{font-weight:600}#nf p{margin:4px 0 8px;font-size:13.5px;color:var(--mut)}#nw{width:100%;padding:11px 14px;font:14px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--ink);background:var(--deep);border:1px solid var(--mut);border-radius:9px;resize:vertical}#nw::placeholder{color:var(--mut);opacity:1}.nr{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:10px}.nr label{font-size:14px;display:flex;align-items:center;gap:10px}#nm{width:76px;min-height:44px;padding:0 12px;font:inherit;color:var(--ink);background:var(--deep);border:1px solid var(--mut);border-radius:9px}:is(#nw,#nm):focus-visible{outline:2px solid var(--amb);outline-offset:2px}
+#nact{display:flex;flex-direction:column;gap:12px;justify-content:center;border-left:1px solid var(--line);padding-left:28px}#nact p{margin:0}#nnote{font-size:13.5px;color:var(--mut)}#ngo{min-height:54px;font-size:17px;font-weight:700}#ngo.go{background:#12803f;border-color:#12803f;color:#fff}#ngo:disabled{opacity:.5;cursor:default}#nmsg:empty{display:none}#nmsg{margin:12px 0 0}
+body{--net: }body.evm{--net:"net net net net net net"}body.evm :is(.p-ca,.p-rm){display:none}body.blank .grid>*:not(.p-scene,.p-net){display:none}body.blank{--areas:"scene scene scene scene scene scene"!important;--pre: !important}
 .p-live{grid-area:live}#ctabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px}#ctabs button{flex:none;display:grid;grid-template-columns:auto auto;gap:0 10px;align-items:center;padding:6px 11px;min-height:50px;font-size:14px;text-align:left;background:var(--deep)}#ctabs button[aria-pressed=true]{border-color:var(--amb)}#ctabs svg{grid-row:span 2;width:54px;height:30px}#ctabs small{font-size:13px;font-weight:600}#ctabs .auto{display:block;color:var(--mut)}#ctabs .auto[aria-pressed=true]{color:var(--amb)}
 #cinfo{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;font-size:13.5px;color:var(--mut);margin-bottom:6px}#cinfo b{font-size:20px;color:var(--ink)}#cinfo strong{color:var(--ink);font-weight:600}#cinfo .good{color:var(--good)}#cinfo .bad{color:var(--bad)}
 #kbox{position:relative;flex:1;min-height:330px}#candles{position:absolute;inset:0;width:100%;height:100%;display:block}#ktip{position:absolute;top:0;left:0;pointer-events:none;background:var(--deep);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:13px;white-space:nowrap}#why{margin:8px 0 0;font-size:13.5px;color:var(--mut)}
@@ -74,7 +78,7 @@ dl{margin:0;display:grid;grid-template-columns:1fr auto}dl>*{margin:0;padding:7p
 #money{position:sticky;top:0;z-index:5;background:#e0301e;color:#fff;font-weight:700;padding:9px 16px;text-align:center}#ready{margin:10px 0 0;font-size:14px;color:var(--mut)}#ready.good{color:var(--good)}
 #hint{margin:10px 0 0;color:var(--mut);font-size:13px}
 @media(max-width:1080px){body[data-style]{--areas:"scene scene scene scene scene scene" "live live live live live live" "hub hub hub hub hub hub" "chart chart chart chart chart chart" "pos pos pos watch watch watch" "stats stats stats rules rules rules" "wal wal wal rules rules rules" "trades trades trades rej rej rej" "feed feed feed feed feed feed"}body[data-style=roue]{--areas:"scene scene scene scene scene scene" "live live live live live live" "feed feed feed feed feed feed" "ca ca ca ca ca ca" "prog prog prog prog prog prog" "rm rm rm rm rm rm" "hub hub hub hub hub hub" "chart chart chart chart chart chart" "pos pos pos watch watch watch" "stats stats stats rules rules rules" "wal wal wal rules rules rules" "trades trades trades rej rej rej"}.roue{grid-template-columns:1fr 1fr;}#wheel{grid-column:1/-1;grid-row:1;height:min(92vw,620px)}#wl{grid-template-columns:1fr 1fr}#wl .act{grid-column:1/-1}}
-@media(max-width:700px){.grid{display:flex;flex-direction:column}.p-ca,.p-prog,.p-rm{order:-5}.p-scene{order:-3}.p-live{order:-3}body[data-style=roue] .p-scene{order:-9;min-height:0}body[data-style=roue] .p-live{order:-8}body[data-style=roue] .p-feed{order:-7}.roue{grid-template-columns:minmax(0,1fr);padding:14px}.p-hub{order:-2}.p-chart{order:-1}.bar{flex-direction:column;align-items:stretch}#styles button{flex:1;padding:0 4px}.p-scene{min-height:420px;flex:none!important}body:not([data-style=robot]) #hub{grid-template-columns:1fr 1fr}.tag,.bub{display:none}#bal{text-align:left;width:100%}#cbox{height:280px;flex:none!important}#hub{height:auto;grid-template-columns:1fr 1fr;gap:12px 10px}#core{grid-column:1/-1;order:-1}.side{gap:10px}#L .ag.ag:nth-child(n),#R .ag.ag:nth-child(n){margin:0;grid-template-columns:34px 1fr;padding:8px;gap:0 8px;min-height:92px}.ag svg{width:34px;height:34px}.ag b{font-size:15px}.ag span{font-size:13px}#lines{display:none}}
+@media(max-width:700px){.grid{display:flex;flex-direction:column}.p-net{order:-10}#ng{grid-template-columns:minmax(0,1fr)}#nact{border:0;padding:0}#nets button{flex:1 1 140px}.p-ca,.p-prog,.p-rm{order:-5}.p-scene{order:-3}.p-live{order:-3}body[data-style=roue] .p-scene{order:-9;min-height:0}body[data-style=roue] .p-live{order:-8}body[data-style=roue] .p-feed{order:-7}.roue{grid-template-columns:minmax(0,1fr);padding:14px}.p-hub{order:-2}.p-chart{order:-1}.bar{flex-direction:column;align-items:stretch}#styles button{flex:1;padding:0 4px}.p-scene{min-height:420px;flex:none!important}body:not([data-style=robot]) #hub{grid-template-columns:1fr 1fr}.tag,.bub{display:none}#bal{text-align:left;width:100%}#cbox{height:280px;flex:none!important}#hub{height:auto;grid-template-columns:1fr 1fr;gap:12px 10px}#core{grid-column:1/-1;order:-1}.side{gap:10px}#L .ag.ag:nth-child(n),#R .ag.ag:nth-child(n){margin:0;grid-template-columns:34px 1fr;padding:8px;gap:0 8px;min-height:92px}.ag svg{width:34px;height:34px}.ag b{font-size:15px}.ag span{font-size:13px}#lines{display:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style></head><body>
 <div id="off" hidden>Le bot ne répond plus. Rien n'est surveillé : relance « 1 Demarrer le bot ».</div>
@@ -82,8 +86,14 @@ dl{margin:0;display:grid;grid-template-columns:1fr auto}dl>*{margin:0;padding:7p
 <div class="w"><header><div class="id"><h1 id="logo" aria-label="PolarTrade"></h1><p><span id="mode"></span><span id="state" role="status"></span></p></div>
 <div class="btns"><button id="pause"></button><button id="panic">Tout vendre</button></div>
 <div id="bal"><div id="eq"></div><div id="day"></div></div></header>
+<nav id="nets" aria-label="Réseau" hidden></nav>
 <div class="bar"><div id="styles" role="group" aria-label="Style de la page"></div><div id="ticker"></div></div>
 <div class="grid">
+<section class="panel p-net" hidden><h2><span id="nt"></span><span id="ns"></span></h2>
+<div id="ng"><form id="nf"><label for="nw">Les wallets que le bot doit étudier</label><p id="nh">Une adresse par ligne, qui commence par 0x. Tu peux ajouter un nom après. L’export d’Axiom marche aussi.</p>
+<textarea id="nw" rows="7" spellcheck="false" autocomplete="off" aria-describedby="nh" placeholder="0x… Paul&#10;0x… Marie"></textarea>
+<div class="nr"><label>Combien doivent acheter le même token <input id="nm" type="number" min="1" max="100" step="1" value="2"></label><button id="nsave">Enregistrer la liste</button></div></form>
+<div id="nact"><p id="nstep"></p><button id="ngo" type="button"></button><p id="nnote"></p></div></div><p id="nmsg" role="status"></p></section>
 <section class="panel p-ca"><h2>Vérifier un token</h2><form id="caform"><input id="ca" aria-label="Adresse du token (CA)" placeholder="Colle la CA du token ici" autocomplete="off" spellcheck="false" maxlength="300"><button id="cago">Vérifier</button></form><div id="cares" role="status"></div><div id="flow" hidden></div><div id="past" hidden><h3>Tes CA vérifiées <span id="pastn"></span></h3><div id="pastl"></div></div></section>
 <div class="panel p-prog"><h2><span id="ptext"></span><span id="pstat"></span></h2><div id="prog"></div><p id="ready"></p></div>
 <details class="panel p-rm" id="rm"><summary id="rmt">Passer en argent réel</summary>
@@ -116,16 +126,16 @@ dl{margin:0;display:grid;grid-template-columns:1fr auto}dl>*{margin:0;padding:7p
 <div class="cf"><label>Ton pseudo (facultatif)<input type="text" id="cname" maxlength="20" autocomplete="off" spellcheck="false"></label><button id="cphoto">Mettre ma photo en fond</button><button id="cnophoto" hidden>Enlever la photo</button><input type="file" id="cfile" accept="image/*" hidden></div>
 <div class="cf"><button id="cdl">Télécharger l’image</button><button id="ccopy" hidden>Copier l’image</button><button id="cshare" hidden>Partager</button><button id="cclose">Fermer</button></div><p id="cmsg" role="status"></p></dialog>
 <script>{
-const $=id=>document.getElementById(id);let S=null,misses=0,hover=-1;
+const $=id=>document.getElementById(id);let chain='solana';try{chain=localStorage.getItem('chain')||chain}catch{}const unit=()=>S?.chain?.unit??'SOL',fine=()=>unit()==='ETH'?1:0;let S=null,misses=0,hover=-1;
 // Les noms de tokens viennent d'inconnus : toujours du texte, jamais du HTML.
 const el=(tag,cls,...kids)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.append(...kids);return e};
 const nf=(n,d)=>n.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d});
-const sol=(n,d=3)=>nf(n,d)+' SOL',sign=(n,d=4)=>(n<0?'−':'+')+sol(Math.abs(n),d),tone=n=>n>0?'good':n<0?'bad':'';
+const sol=(n,d=3)=>nf(n,d+fine())+' '+unit(),sign=(n,d=4)=>(n<0?'−':'+')+sol(Math.abs(n),d),tone=n=>n>0?'good':n<0?'bad':'';
 const time=t=>new Date(t).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
 const day=t=>new Date(t).toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' '+time(t);
 const ago=t=>{const m=Math.max(0,Math.floor((S.now-t)/6e4));return m<60?m+' min':Math.floor(m/60)+' h '+m%60+' min'};
 const nameOf=m=>S.charts.find(c=>c.mint===m)?.name;
-const link=(mint,name)=>{const a=el('a','',name||nameOf(mint)||mint.slice(0,4)+'…'+mint.slice(-4));a.href='https://dexscreener.com/solana/'+encodeURIComponent(mint);a.target='_blank';a.rel='noreferrer';return a};
+const link=(mint,name)=>{const a=el('a','',name||nameOf(mint)||mint.slice(0,4)+'…'+mint.slice(-4));a.href=`https://dexscreener.com/${S.chain?.id??'solana'}/`+encodeURIComponent(mint);a.target='_blank';a.rel='noreferrer';return a};
 const set=(id,text,cls='')=>{$(id).textContent=text;$(id).className=cls};
 const fill=(id,list,make,empty)=>{if($(id).contains(document.activeElement)&&document.activeElement!==document.body)return;$(id).replaceChildren(...(list.length?list.map(make):[el('p','empty',empty)]))};
 const row=(title,right,cls,sub,subRight,extra,btn)=>{const d=el('div','row',el('b','',title),el('span','r '+cls,right),el('p','',sub));d.append(el('p','r',subRight||''));if(extra){const p=el('p','',extra);p.style.gridColumn='1/-1';d.append(p)}if(btn)d.append(btn);return d};
@@ -337,7 +347,7 @@ function wheelData(){
 function burst(col){if(calm.matches)return;spinAt=performance.now();for(let i=0;i<46;i++)sparks.push({a:-Math.PI/4+(Math.random()-.5)*.9,v:.5+Math.random()*.9,l:.05+Math.random()*.12,t:performance.now()+Math.random()*250,col:Math.random()<.25?'#fff7c2':col})}
 function side(){
   const kv=(k,v,c='')=>el('div','kv',el('span','',k),el('b',c,v)),on=AG.filter(([,id])=>$('a-'+id).classList.contains('on')),turn=on.length?on[Math.floor(S.now/6e3)%on.length]:null;
-  const act_=el('div','act',el('small','','En action'),el('b','',S.paused?'En pause':turn?turn[2]:'À l’écoute'),el('span','',S.paused?'aucun achat':turn?$('a-'+turn[1]).querySelector('span').textContent:'attend un signal'));act_.style.setProperty('--c',turn&&!S.paused?turn[3]:G.m);
+  const act_=el('div','act',el('small','','En action'),el('b','',S.paused?S.evm?S.wallets?'Étude':'Page vide':'En pause':turn?turn[2]:'À l’écoute'),el('span','',S.paused?S.evm?S.wallets?'observe tes wallets':'attend ta liste':'aucun achat':turn?$('a-'+turn[1]).querySelector('span').textContent:'attend un signal'));act_.style.setProperty('--c',turn&&!S.paused?turn[3]:G.m);
   $('wl').replaceChildren(kv('Wallets suivis',nf(S.wallets,0)),kv('Tokens repérés',nf(S.watching.length,0)),kv('Trades gagnés',nf(S.won,0),'good'),kv('Trades perdus',nf(S.closed-S.won,0),'bad'),kv('Tokens refusés',nf(S.rejected,0),'warn'),act_);
   const t=S.trades[0],r=S.rejects[0],p=[...S.positions].sort((a,b)=>b.openedAt-a.openedAt)[0],ev=[p&&[p.openedAt,'ACHAT','b',p.mint,p.name,'avec '+p.buyers.join(', ')],t&&[t.at,'VENTE',t.pnl>0?'g':'r',t.mint,t.name,t.why||''],r&&[r.at,'REFUS','m',r.mint,r.name===r.mint?'':r.name,r.why||'']].filter(Boolean).sort((a,b)=>b[0]-a[0])[0];
   const badge=el('div','badge '+(ev?ev[2]:'m'),ev?ev[1]:'ATTENTE'),h=S.positions[0],tp=S.rules.takeProfits[0]?.gainPct??50,sl=S.rules.stopLossPct;
@@ -349,14 +359,20 @@ function side(){
   const log=[...S.trades.map(x=>[x.at,/stop/i.test(x.why||'')?'STOP':'VENTE',x.pnl>0?'g':'r',x.mint,x.name,sign(x.pnl,3),tone(x.pnl),x.why,x]),...S.positions.map(x=>[x.openedAt,'ACHAT','b',x.mint,x.name,sol(x.cost,2),'',`avec ${x.buyers.join(', ')}`]),...S.rejects.map(x=>[x.at,'REFUS','m',x.mint,x.name===x.mint?'':x.name,'ignoré','',x.why])].sort((a,b)=>b[0]-a[0]).slice(0,40);
   $('log').replaceChildren(...log.map(([at,tag,c,mint,name,v,q,why,x])=>el('div','lg',el('span','',time(at)),el('span','tagb '+c,tag),el('b','',ball(mint),link(mint,name?short(name,14):'')),el('span','v '+q,v),el('p','','↳ '+short(why||'',90)),...(x&&canShare(x)?[shareBtn(x)]:[]))));
 }
-// Emblème : trois barres penchées aux couleurs de Solana, avec un reflet lent. Gris quand le bot est en pause.
-function emblem(g,x,y,r,off,t){
-  g.save();g.translate(x,y);g.shadowBlur=0;g.lineJoin='round';
-  const c=g.createLinearGradient(-.8*r,.75*r,.8*r,-.75*r),q=(t%6)/6*3-1;
-  for(const [k,col] of off?[[0,'#4a5266'],[1,'#7a849b']]:[[0,'#9945ff'],[.5,'#5a86f0'],[1,'#14f195']])c.addColorStop(k,col);
-  g.beginPath();for(const [cy,k] of [[-.5,1],[0,-1],[.5,1]]){const w=.66*r,h=.13*r,e=.13*r*k,Y=cy*r;g.moveTo(-w+e,Y-h);g.lineTo(w+e,Y-h);g.lineTo(w-e,Y+h);g.lineTo(-w-e,Y+h);g.closePath()}
-  g.fillStyle=g.strokeStyle=c;g.lineWidth=.05*r;g.fill();g.stroke();
-  if(!off&&t&&q>0&&q<1){const X=(q*2.6-1.3)*r,l=g.createLinearGradient(X-.3*r,0,X+.3*r,.2*r);l.addColorStop(0,'#fff0');l.addColorStop(.5,'#ffffff70');l.addColorStop(1,'#fff0');g.fillStyle=l;g.fill()}
+// Emblème du réseau choisi, avec un reflet lent. Gris quand le bot est en pause.
+const poly=(...l)=>new Path2D(l.map(p=>'M'+p.map(q=>q.join(' ')).join('L')+'Z').join(''));
+const bars=[[-.5,1],[0,-1],[.5,1]].map(([y,k])=>{const w=.66,h=.13,e=.13*k;return [[-w+e,y-h],[w+e,y-h],[w-e,y+h],[-w-e,y+h]]});
+const plume=new Path2D('M-.5 .86C-.42 .4-.24 .02 .06-.3C-.2-.1-.36 .1-.47 .34C-.56 .02-.5-.3-.26-.52L-.05-.72C.2-.92 .5-.9 .62-.84C.7-.6 .66-.36 .56-.2L.24-.13L.47-.05C.4 .1 .3 .22 .18 .31L-.08 .33L.08 .42C-.02 .5-.14 .53-.27 .52C-.33 .63-.37 .74-.4 .86Z');
+const ART={
+  solana:{edge:.05,stops:[[0,'#9945ff'],[.5,'#5a86f0'],[1,'#14f195']],parts:[[poly(...bars),1]]},
+  ethereum:{edge:0,stops:[[0,'#5f6fe0'],[.5,'#8fa3ff'],[1,'#dfe6ff']],parts:[[poly([[0,-.95],[-.58,.02],[0,-.24]]),1],[poly([[0,-.95],[.58,.02],[0,-.24]]),.68],[poly([[-.58,.02],[0,-.24],[0,.36]]),.72],[poly([[.58,.02],[0,-.24],[0,.36]]),.45],[poly([[-.58,.14],[0,.49],[0,.95]]),1],[poly([[.58,.14],[0,.49],[0,.95]]),.68]]},
+  robinhood:{edge:0,stops:[[0,'#00a83a'],[.5,'#5fdc1f'],[1,'#ccff00']],parts:[[plume,1]]},
+};
+function emblem(g,x,y,r,off,t,id='solana'){
+  const {edge,stops,parts}=ART[id]??ART.solana,base=g.globalAlpha;g.save();g.translate(x,y);g.scale(r,r);g.shadowBlur=0;g.lineJoin='round';
+  const c=g.createLinearGradient(-.8,.75,.8,-.75),q=(t%6)/6*3-1;for(const [k,col] of off?[[0,'#4a5266'],[1,'#7a849b']]:stops)c.addColorStop(k,col);
+  for(const [p,a] of parts){g.globalAlpha=base*a;g.fillStyle=g.strokeStyle=c;g.fill(p);if(edge){g.lineWidth=edge;g.stroke(p)}}
+  if(!off&&t&&q>0&&q<1){const X=q*2.6-1.3,l=g.createLinearGradient(X-.3,0,X+.3,.2);l.addColorStop(0,'#fff0');l.addColorStop(.5,'#ffffff70');l.addColorStop(1,'#fff0');g.fillStyle=l;for(const [p,a] of parts){g.globalAlpha=base*a;g.fill(p)}}
   g.restore();
 }
 const wx=$('wheel').getContext('2d');
@@ -391,10 +407,10 @@ function wheel(ms){
   const core=R*.2,q=S.watching[0]?Math.min(1,S.watching[0].buyers.length/S.minWallets):S.positions.length?1:0,mood=S.paused?G.m:up?G.g:G.r;line('#4b57a8',2,8);arc(core*1.18,0,P);line('#232a3a',5);arc(core*1.05,0,P);line(mood,5,16);if(q)arc(core*1.05,s0,s0+q*P);else if(!S.paused)arc(core*1.05,t*.8,t*.8+.9);
   g.shadowBlur=0;g.fillStyle='#0b1020';g.beginPath();g.arc(cx,cy,core*.95,0,P);g.fill();
   // Un tour complet toutes les 8 s, et à chaque achat ou vente. Jamais en pause ni si les animations sont coupées.
-  if(!spinAt||ms-spinAt>8000)spinAt=ms;const z=Math.min(1,(ms-spinAt)/1300),turn=calm.matches||S.paused?0:(z<.5?4*z**3:1-(2-2*z)**3/2)*P;
-  g.save();g.translate(cx,cy);g.rotate(turn);emblem(g,0,0,core*.84,S.paused,t);g.restore();
+  if(!spinAt||ms-spinAt>8000)spinAt=ms;const off=S.paused&&!S.evm,z=Math.min(1,(ms-spinAt)/1300),turn=calm.matches||off?0:(z<.5?4*z**3:1-(2-2*z)**3/2)*P;
+  g.save();g.translate(cx,cy);g.rotate(turn);emblem(g,0,0,core*(S.evm?.8:.84),off,t,S.chain?.id);g.restore();
   // Solde au bout de l'arc.
-  {const [X,Y]=pt(s1,R*.96),s=nf(S.equity,2)+' SOL';g.font='700 13px "Cascadia Mono",Consolas,monospace';const w=g.measureText(s).width+16,x=Math.max(w/2+2,Math.min(W-w/2-2,X)),y=Math.max(14,Math.min(H-14,Y));g.fillStyle=ac;g.beginPath();g.roundRect(x-w/2,y-12,w,24,7);g.fill();txt(s,x,y+4.5,'#07090d','700 13px "Cascadia Mono",Consolas,monospace')}
+  {const [X,Y]=pt(s1,R*.96),s=nf(S.equity,2+fine())+' '+unit();g.font='700 13px "Cascadia Mono",Consolas,monospace';const w=g.measureText(s).width+16,x=Math.max(w/2+2,Math.min(W-w/2-2,X)),y=Math.max(14,Math.min(H-14,Y));g.fillStyle=ac;g.beginPath();g.roundRect(x-w/2,y-12,w,24,7);g.fill();txt(s,x,y+4.5,'#07090d','700 13px "Cascadia Mono",Consolas,monospace')}
   // Étincelles : seulement quand un vrai achat ou une vraie vente arrive.
   sparks=sparks.filter(k=>ms-k.t<1300);for(const k of sparks){const q=(ms-k.t)/1300;if(q<0)continue;const r=R*(.2+k.v*q*1.3);g.globalAlpha=1-q;line(k.col,2.6,12);g.beginPath();g.moveTo(...pt(k.a,r));g.lineTo(...pt(k.a,r+R*k.l*2));g.stroke()}g.globalAlpha=1;
   if(boom){const q=(ms-boom.at)/3500;if(q>1)boom=null;else{for(const o of [0,.2,.4]){const z=q*1.6-o;if(z>0&&z<1){g.globalAlpha=1-z;line(G.g,4,18);arc(R*z,0,P)}}g.globalAlpha=1;const w=190,y=cy-R*.4;g.fillStyle='#0d3b22';g.shadowColor=G.g;g.shadowBlur=20;g.beginPath();g.roundRect(cx-w/2,y-20,w,40,20);g.fill();line(G.g,2);g.stroke();txt('GROS GAIN',cx,y+7,'#d9ffe8','800 20px "Segoe UI",system-ui,sans-serif')}}
@@ -459,11 +475,11 @@ function hub(all){
 function show(){
   const all=S.equity-S.startingSol,B=document.body.classList;B.toggle('real',S.real);B.toggle('paused',S.paused||S.halted);B.toggle('neg',Math.round(all*1e3)<0);document.title=(S.real?'ARGENT RÉEL · ':'')+'PolarTrade';
   $('mode').textContent=S.real?'ARGENT RÉEL':'Simulation, argent fictif';
-  $('state').textContent=S.paused?'Achats en pause':S.halted?'Achats bloqués jusqu’à demain':'Actif, sur Solana';
+  $('state').textContent=S.paused?S.evm?'Trades auto arrêtés':'Achats en pause':S.halted?'Achats bloqués jusqu’à demain':`Actif, sur ${S.chain?.name??'Solana'}`;
   $('money').hidden=!S.real;if(S.real)$('money').textContent=`ARGENT RÉEL : le bot dépense de vrais SOL. Wallet ${S.wallet.slice(0,4)}…${S.wallet.slice(-4)}`;
-  if(S.real)set('ready',`Achats bloqués après ${sol(S.rules.maxDailyLossSol,2)} perdus dans la journée.`);else set('ready',S.missing.length?`Avant l’argent réel, il manque : ${S.missing.join(' ; ')}.`:'La simulation atteint les critères conseillés pour l’argent réel. Ça ne garantit pas la suite.',S.missing.length?'':'good');
-  $('pause').textContent=S.paused?'Reprendre les achats':'Mettre en pause';
-  $('eq').replaceChildren(nf(S.equity,3),el('small','','SOL'));set('day',sign(S.today)+' aujourd’hui',tone(Math.round(S.today*1e4)));set('all',sign(all,3),tone(Math.round(all*1e3)));
+  if(S.evm)set('ready','Sur ce réseau, le bot existe seulement en simulation pour l’instant.');else if(S.real)set('ready',`Achats bloqués après ${sol(S.rules.maxDailyLossSol,2)} perdus dans la journée.`);else set('ready',S.missing.length?`Avant l’argent réel, il manque : ${S.missing.join(' ; ')}.`:'La simulation atteint les critères conseillés pour l’argent réel. Ça ne garantit pas la suite.',S.missing.length?'':'good');
+  $('pause').hidden=!!S.evm;$('pause').textContent=S.paused?'Reprendre les achats':'Mettre en pause';
+  $('eq').replaceChildren(nf(S.equity,3+fine()),el('small','',unit()));set('day',sign(S.today)+' aujourd’hui',tone(Math.round(S.today*1e4)));set('all',sign(all,3),tone(Math.round(all*1e3)));
   $('ptext').textContent=S.closed<100?`${S.closed} trades sur 100 avant de juger`:`${S.closed} trades terminés`;$('pstat').textContent=S.closed?`${S.won} gagnés, ${S.closed-S.won} perdus`:'';
   $('prog').replaceChildren(...Array.from({length:10},(_,i)=>{const e=el('i');e.style.setProperty('--p',Math.max(0,Math.min(100,(S.closed-i*10)*10))+'%');return e}));
   const chip=(a,right,cls,hot)=>{a.append(el('span',cls,right));a.className=hot?'hot':'';return a};
@@ -473,17 +489,31 @@ function show(){
   fill('watch',S.watching,t=>{const dots=el('span','dots');for(let i=0;i<Math.max(S.minWallets,t.buyers.length);i++)dots.append(el('i',i<t.buyers.length?'on':''));dots.setAttribute('role','img');dots.setAttribute('aria-label',`${t.buyers.length} wallet sur ${S.minWallets}`);return el('div','row',el('b','',link(t.mint)),dots,el('p','',t.buyers.join(', ')),el('p','r',`${t.buyers.length} sur ${S.minWallets}`))},'Aucun de tes wallets n’a acheté récemment.');
   fill('rejects',S.rejects,t=>row(link(t.mint,t.name===t.mint?'':t.name),time(t.at),'',t.why||''),'Aucun refus.');
   $('feed').replaceChildren(...S.feed.map(f=>el('li','',el('span','',time(f.at)),el('span','',f.text))));
-  choose();flow();past();realPanel();live();extras();draw();hub(all);scene();
+  choose();nets();flow();past();realPanel();live();extras();draw();hub(all);scene();
 }
-async function load(){try{const r=await fetch('/state');if(!r.ok)throw 0;S=await r.json();misses=0;$('off').hidden=true;show()}catch{if(++misses>1)$('off').hidden=false}}
-const act=async a=>{try{await fetch('/'+a,{method:'POST',headers:{'x-bot':'1'}})}catch{}load()};
+// Réseaux : chaque page a ses wallets, son argent fictif et ses trades.
+const netUrl=path=>`/${path}?chain=${encodeURIComponent(chain)}`;let netKey='',formOf='';
+function goNet(id){if(id===chain)return;chain=id;try{localStorage.setItem('chain',id)}catch{}seenTrade=seenBuy=null;sparks=[];boom=null;sel=null;pinned=false;hover=-1;$('nmsg').textContent='';load()}
+function nets(){
+  const l=S.chains??[],key=l.map(c=>c.id).join()+S.chain?.id;$('nets').hidden=l.length<2;
+  if(key!==netKey){const f=$('nets').contains(document.activeElement);netKey=key;$('nets').replaceChildren(...l.map(c=>{const cv=el('canvas');cv.width=cv.height=68;cv.setAttribute('aria-hidden','true');emblem(cv.getContext('2d'),34,34,c.id==='solana'?30:28,false,0,c.id);const b=el('button','',cv,el('span','',c.name,el('small','',c.unit)));b.type='button';b.setAttribute('aria-pressed',c.id===S.chain.id);b.onclick=()=>goNet(c.id);return b}));if(f)$('nets').querySelector('[aria-pressed=true]')?.focus()}
+  const e=S.evm,n=e?.wallets.length??0,B=document.body.classList;B.toggle('evm',!!e);B.toggle('blank',!!e&&!n&&!S.closed&&!S.positions.length);document.querySelector('.p-net').hidden=!e;if(!e)return;
+  if(formOf!==chain){formOf=chain;$('nw').value=e.wallets.map(w=>w.address+' '+w.label).join('\n');$('nm').value=n?S.minWallets:2}
+  const saw=S.walletList.reduce((k,w)=>k+w.buys+w.sells,0),on=!S.paused;
+  $('nt').textContent=`Bot ${S.chain.name}`;$('ns').textContent=!n?'pas encore de wallets':e.problem?'connexion en panne':S.live?'connecté':'connexion…';
+  $('nstep').textContent=!n?'Étape 1 : colle ta liste et enregistre-la. Le bouton s’allumera ensuite.':on?`Le bot trade tout seul sur ${S.chain.name}, avec de l’argent fictif.`:`Le bot étudie ${n} wallet${n>1?'s':''} : ${saw} mouvement${saw>1?'s':''} vu${saw>1?'s':''} depuis le démarrage. Il ne trade pas encore.`;
+  const b=$('ngo');b.textContent=on?'Arrêter les trades auto':'Activer les trades auto';b.className=on?'':'go';b.disabled=!n&&!on;
+  $('nnote').textContent=e.problem?`${e.problem}. Je réessaie tout seul.`:`Simulation seulement : aucun vrai ${S.chain.unit} n’est dépensé.`;
+}
+async function load(){const want=chain;try{const r=await fetch(netUrl('state'));if(!r.ok)throw 0;const d=await r.json();if(want!==chain)return;S=d;chain=d.chain?.id??chain;misses=0;$('off').hidden=true;show()}catch{if(++misses>1)$('off').hidden=false}}
+const act=async a=>{try{await fetch(netUrl(a),{method:'POST',headers:{'x-bot':'1'}})}catch{}load()};
 const solscan=(kind,id,text)=>{const a=el('a','',text);a.href=`https://solscan.io/${kind}/${encodeURIComponent(id)}`;a.target='_blank';a.rel='noreferrer';return a};
 function realPanel(){const r=S.setup;$('rmoff').hidden=S.real||!r||r.active;$('rmon').hidden=S.real||!r?.active;$('rmback').hidden=!S.real;$('rmt').textContent=S.real?'Revenir en simulation':r?.active?'Argent réel activé, pas démarré':'Passer en argent réel';
   $('rmanyl').hidden=!S.missing.length;$('rmmiss').textContent='Il manque encore : '+S.missing.join(' ; ')+'.';
   if(r?.problem&&!$('rmmsg').textContent)say(r.problem,'bad');
   if(r?.active)$('rmsum').textContent=`Wallet ${r.address}. Mise maximum ${nf(r.limits.positionSol,2)} SOL, ${r.limits.maxPositions} position(s), achats bloqués après ${nf(r.limits.maxDailyLossSol,2)} SOL perdus dans la journée.`}
 const say=(t,c='')=>{$('rmmsg').className=c;$('rmmsg').textContent=t};
-const send=async(path,body='')=>{let r;try{r=await fetch('/'+path,{method:'POST',headers:{'x-bot':'1'},body})}catch{throw Error('Le bot ne répond pas. Vérifie qu’il tourne.')}if(!r.ok)throw Error(await r.text());return r.json()};
+const send=async(path,body='')=>{let r;try{r=await fetch(netUrl(path),{method:'POST',headers:{'x-bot':'1'},body})}catch{throw Error('Le bot ne répond pas. Vérifie qu’il tourne.')}if(!r.ok)throw Error(await r.text());return r.json()};
 const doing=(id,run)=>async e=>{e?.preventDefault();const b=$(id);if(b.disabled)return;b.disabled=true;say('');try{await run()}catch(x){say(x.message,'bad')}finally{b.disabled=false}};
 $('rmlook').onclick=doing('rmlook',async()=>{$('rminfo').textContent='';const w=await send('real-look',$('rmk').value);$('rminfo').textContent=`Adresse : ${w.address}. Solde : ${nf(w.balance,4)} SOL. Vérifie que c'est bien le wallet du bot.`});
 $('rmf').onsubmit=doing('rmgo',async()=>{const n=id=>Number($(id).value);await send('real-on',JSON.stringify({secret:$('rmk').value,positionSol:n('rmp'),maxPositions:n('rmn'),maxDailyLossSol:n('rml'),confirm:$('rmc').value,anyway:$('rmany').value}));
@@ -510,6 +540,9 @@ function flow(){const f=S.flow,box=$('flow');box.hidden=!f;if(!f||box.contains(d
       el('div','',el('h3','','Derniers trades'),...f.recent.map(t=>row(solscan('tx',t.signature,t.side==='buy'?'Achat':'Vente'),sol(t.sol),t.side==='buy'?'good':'bad',who(t.wallet),time(t.at))))),
     el('p','note','Ce sont des indices, pas une preuve. Un token peut aussi être manipulé sans que ça se voie ici.'));if(focus)b.focus()}
 const LEVEL={bad:'Danger',warn:'Attention',good:'Bon'};
+$('nf').onsubmit=async e=>{e.preventDefault();const b=$('nsave'),m=$('nmsg');if(b.disabled)return;b.disabled=true;m.className='';m.textContent='J’enregistre…';
+  try{const {count}=await send('chain-wallets',JSON.stringify({text:$('nw').value,minWallets:$('nm').value}));formOf='';m.className='good';m.textContent=count?`${count} wallet${count>1?'s':''} enregistré${count>1?'s':''}. Le bot commence à les étudier.`:'Liste vidée.';await load()}catch(x){m.className='bad';m.textContent=x.message}finally{b.disabled=false}};
+$('ngo').onclick=async()=>{const m=$('nmsg');m.className='';m.textContent='';try{await send(S.paused?'chain-on':'pause');await load()}catch(x){m.className='bad';m.textContent=x.message}};
 $('caform').onsubmit=async e=>{e.preventDefault();const out=$('cares'),b=$('cago');if(b.disabled)return;b.disabled=true;out.replaceChildren(el('p','','Vérification en cours, environ 10 secondes…'));
   try{const r=await fetch('/check',{method:'POST',headers:{'x-bot':'1'},body:$('ca').value});if(!r.ok){out.replaceChildren(el('p','bad',await r.text()));return}
     const t=await r.json();out.replaceChildren(el('div','big '+(t.danger?'bad':t.verified?'good':'warn'),t.title),el('p','',link(t.mint,`${t.name} (${t.symbol})`),t.mcap===null?'':` · capitalisation ${nf(t.mcap,0)} $`),el('p','',t.advice),el('div','two',el('div','box',el('h3',['','good','warn','bad'][t.risk.level],t.risk.title),...t.risk.lines.map(x=>el('p','',x))),el('div','box',el('h3','','Winrate'),...t.record.map(x=>el('p','',x)))),el('h3','sub','Chiffres du token'),el('dl','nums',...t.details.map(d=>el('div','',el('dt','',d.label),el('dd','',d.value)))),el('h3','sub','Vérifications'),el('ul','',...t.points.map(p=>el('li','',el('b',p.level,LEVEL[p.level]),el('span','',p.text)))));

@@ -51,13 +51,18 @@ export function fillGaps(list: Candle[], at: number, span = SPAN): Candle[] {
   return out;
 }
 
+/** Partagé : la limite de GeckoTerminal vaut pour tous les réseaux ensemble. */
+const pastLimiter = new RateLimiter(6500);
+/** Les adresses 0x s'écrivent avec ou sans majuscules ; celles de Solana, elles, y sont sensibles. */
+const same = (a: string, b: string) => a === b || (a.startsWith("0x") && a.toLowerCase() === b.toLowerCase());
+
 export class Charts {
   private tokens = new Map<string, Token>();
   private seen = new Map<string, { at: number; marks: Mark[] }>();
-  private pastLimiter = new RateLimiter(6500);
   private failing = new Set<string>();
   private log: (text: string) => void;
-  constructor(log: (text: string) => void) { this.log = log; }
+  private net: { dex: string; gecko: string };
+  constructor(log: (text: string) => void, net = { dex: "solana", gecko: "solana" }) { this.log = log; this.net = net; }
 
   /** Un wallet suivi vient d'acheter ou de vendre ce token. */
   mark(mint: string, at: number, side: "buy" | "sell", who: string) {
@@ -78,15 +83,15 @@ export class Charts {
     for (const m of this.tokens.keys()) if (!mints.includes(m)) this.tokens.delete(m);
     if (!mints.length) return;
     await this.quiet("Prix des charts", async () => {
-      const pairs = Pairs.parse(await fetchJson("DexScreener", `https://api.dexscreener.com/tokens/v1/solana/${mints.join(",")}`));
+      const pairs = Pairs.parse(await fetchJson("DexScreener", `https://api.dexscreener.com/tokens/v1/${this.net.dex}/${mints.join(",")}`));
       for (const mint of mints) {
-        const p = pairs.filter((x) => x.baseToken.address === mint && x.priceUsd).sort((a, b) => (b.liquidity?.usd ?? -1) - (a.liquidity?.usd ?? -1))[0];
+        const p = pairs.filter((x) => same(x.baseToken.address, mint) && x.priceUsd).sort((a, b) => (b.liquidity?.usd ?? -1) - (a.liquidity?.usd ?? -1))[0];
         if (!p) continue;
-        const old = this.tokens.get(mint), same = old?.pool === p.pairAddress;
+        const old = this.tokens.get(mint), kept = old?.pool === p.pairAddress;
         this.tokens.set(mint, {
           pool: p.pairAddress, name: p.baseToken.symbol, price: p.priceUsd!, fdv: p.fdv ?? null, liquidity: p.liquidity?.usd ?? null, volume24h: p.volume?.h24 ?? null,
           change5m: p.priceChange?.m5 ?? null, change1h: p.priceChange?.h1 ?? null, buys5m: p.txns?.m5?.buys ?? 0, sells5m: p.txns?.m5?.sells ?? 0,
-          candles: addPrice(old?.candles ?? [], p.priceUsd!, now()), historyAt: same ? old!.historyAt : 0,
+          candles: addPrice(old?.candles ?? [], p.priceUsd!, now()), historyAt: kept ? old!.historyAt : 0,
         });
       }
     });
@@ -99,7 +104,7 @@ export class Charts {
     next.historyAt = now();
     const pool = next.pool!;
     await this.quiet("Historique des charts", async () => {
-      const raw = await fetchJson("GeckoTerminal", `https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=1&limit=${SPAN}&currency=usd`, {}, { limiter: this.pastLimiter });
+      const raw = await fetchJson("GeckoTerminal", `https://api.geckoterminal.com/api/v2/networks/${this.net.gecko}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=1&limit=${SPAN}&currency=usd`, {}, { limiter: pastLimiter });
       const past = History.parse(raw).data.attributes.ohlcv_list.map((c) => [c[0]! * 1000, ...c.slice(1)] as Candle);
       // Les prix ont pu avancer pendant la requête : on repart du token actuel.
       const t = [...this.tokens.values()].find((x) => x.pool === pool);

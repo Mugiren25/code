@@ -69,6 +69,7 @@ export function loadEnv() {
     rpcUrl: e.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com",
     anthropicKey: e.ANTHROPIC_API_KEY || undefined,
     jupiterKey: e.JUPITER_API_KEY || undefined,
+    rpcOf: (name: string) => e[name] || undefined,
     telegram: e.TELEGRAM_BOT_TOKEN ? { token: e.TELEGRAM_BOT_TOKEN, chatId: e.TELEGRAM_CHAT_ID! } : undefined,
   };
 }

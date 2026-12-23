@@ -101,13 +101,13 @@ export function allowed(req: Pick<IncomingMessage, "headers" | "method">, port: 
 
 const ACTIONS = new Set(["pause", "resume", "panic", "follow", "unfollow"]);
 
-async function readText(req: IncomingMessage, max = 2000) {
+async function readText(req: IncomingMessage, max = 200_000) {
   let text = "";
   for await (const part of req) { text += part; if (text.length > max) throw new Error("Texte trop long."); }
   return text;
 }
 
-export function serve(port: number, snapshot: () => object, act: (a: Action) => void, log: (t: string) => void, posts: Record<string, (text: string) => Promise<object>> = {}): Server {
+export function serve(port: number, snapshot: (chain: string) => object, act: (a: Action, chain: string) => void, log: (t: string) => void, posts: Record<string, (text: string, chain: string) => Promise<object>> = {}): Server {
   const server = createServer((req, res) => {
     const send = (code: number, type: string, body: string) => {
       res.writeHead(code, {
@@ -118,13 +118,14 @@ export function serve(port: number, snapshot: () => object, act: (a: Action) => 
     };
     try {
       if (!allowed(req, (server.address() as { port: number }).port)) return send(403, "text/plain", "Refusé");
-      if (req.method === "GET" && req.url === "/") return send(200, "text/html", readFileSync(join(import.meta.dirname, "dashboard.html"), "utf8"));
-      if (req.method === "GET" && req.url === "/state") return send(200, "application/json", JSON.stringify(snapshot()));
-      const action = req.url?.slice(1) ?? "";
-      if (req.method === "POST" && ACTIONS.has(action)) { act(action as Action); return send(200, "application/json", "{}"); }
+      const { pathname, searchParams } = new URL(req.url ?? "/", "http://bot"), chain = searchParams.get("chain") ?? "solana";
+      if (req.method === "GET" && pathname === "/") return send(200, "text/html", readFileSync(join(import.meta.dirname, "dashboard.html"), "utf8"));
+      if (req.method === "GET" && pathname === "/state") return send(200, "application/json", JSON.stringify(snapshot(chain)));
+      const action = pathname.slice(1);
+      if (req.method === "POST" && ACTIONS.has(action)) { act(action as Action, chain); return send(200, "application/json", "{}"); }
       const post = req.method === "POST" && Object.hasOwn(posts, action) ? posts[action] : undefined;
       if (post) {
-        return void readText(req).then(post).then((r) => send(200, "application/json", JSON.stringify(r)), (e) => send(400, "text/plain", (e as Error).message));
+        return void readText(req).then((text) => post(text, chain)).then((r) => send(200, "application/json", JSON.stringify(r)), (e) => send(400, "text/plain", (e as Error).message));
       }
       send(404, "text/plain", "Introuvable");
     } catch (e) { log(`Tableau de bord : ${(e as Error).message}`); if (!res.headersSent) send(500, "text/plain", "Erreur"); }

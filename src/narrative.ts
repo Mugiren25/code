@@ -10,7 +10,7 @@ const Output = z.object({
   reason: z.string().describe("Une phrase en français"),
 });
 
-const SYSTEM = `Tu notes la narrative d'un memecoin Solana pour un bot de trading, de 0 à 100.
+const SYSTEM = `Tu notes la narrative d'un memecoin pour un bot de trading, de 0 à 100.
 Critères : force et actualité du thème, originalité (copie d'un token existant = note basse), crédibilité des liens sociaux.
 0-39 : copie, thème mort, ou signes d'arnaque. 40-69 : correct sans plus. 70-100 : thème fort, actuel et original.
 Si tu n'as pas assez d'informations, reste sous 60.

@@ -1,7 +1,9 @@
 import { join } from "node:path";
+import { ChainBot } from "./chainbot.ts";
 import { Charts } from "./charts.ts";
 import { loadConfig, loadEnv } from "./config.ts";
 import { Engine } from "./engine.ts";
+import { CHAINS } from "./evm.ts";
 import { Flow } from "./flow.ts";
 import { History } from "./history.ts";
 import { sleep } from "./http.ts";
@@ -42,10 +44,11 @@ async function main() {
   const balance = trader ? await trader.solBalance() : cfg.startingBalanceSol;
   if (real && balance > real.limits.maxWalletSol) throw new Error(`Le wallet du bot contient ${balance.toFixed(3)} SOL, plus que la limite de ${real.limits.maxWalletSol} SOL. Retire l'excédent dans Phantom.`);
   const state = store.load() ?? newState(balance, Date.now());
+  const narrative = env.anthropicKey ? createNarrative(env.anthropicKey, cfg.narrative) : null;
   const engine = new Engine(cfg, state, {
     getPairs,
     checkSafety: async (mint, pairs) => evaluateSafety(await getSafetyFacts(rpc, mint, pairs), cfg.safety),
-    narrative: env.anthropicKey ? createNarrative(env.anthropicKey, cfg.narrative) : null,
+    narrative,
     quoteBuy: (m, s) => jupiter.buy(m, s),
     quoteSell: (m, r) => jupiter.sell(m, r),
     save: (s) => store.save(s), journal: (e) => { store.journal(e); screen.journal(e); },
@@ -57,6 +60,11 @@ async function main() {
     } } : {}),
   });
   await engine.recover();
+  // Les autres réseaux n'existent qu'en simulation : la page argent réel reste celle de Solana.
+  const others = real ? [] : CHAINS.map((c) => new ChainBot(c, { base: cfg, rpcUrl: env.rpcOf(c.rpcEnv), narrative, send: (text) => void telegram?.send(text) }));
+  const chains = [{ id: "solana", name: "Solana", unit: "SOL" }, ...others.map((o) => ({ id: o.chain.id, name: o.chain.name, unit: o.chain.unit }))];
+  const other = (id: string) => others.find((o) => o.chain.id === id);
+  const chosen = (id: string) => { const o = other(id); if (!o) throw new Error("Réseau inconnu."); return o; };
 
   let stopping = false, exitCode = 0;
   // Le lanceur Windows relance le bot dans l'autre mode quand il voit ces codes.
@@ -76,7 +84,7 @@ async function main() {
   process.on("SIGHUP", stop); // fenêtre fermée sous Windows
 
   const onCommand = async (c: Command) => {
-    if (c === "panic") return engine.panic();
+    if (c === "panic") { await Promise.all([engine, ...others.map((o) => o.engine)].map((e) => e.panic())); return; }
     if (c !== "status") engine.setPaused(c === "pause");
     notify(engine.status());
   };
@@ -105,12 +113,15 @@ async function main() {
   const flow = new Flow(rpc, log);
   const charts = new Charts(log), drawn = () => screen.chartMints(engine, charts);
   // Un port par mode : la simulation et le réel ne peuvent pas être confondus.
-  const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list, setup?.status), (a) => {
+  const web = serve(real ? 4174 : 4173, (id) => ({ ...(other(id)?.snapshot() ?? { ...screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list, setup?.status), chain: chains[0], evm: null }), chains }), (a, id) => {
+    if (id !== "solana") return other(id)?.act(a);
     if (a === "follow") return flow.resume();
     if (a === "unfollow") return flow.stop();
     log(`Demande depuis le tableau de bord : ${{ pause: "pause", resume: "reprise", panic: "tout vendre" }[a]}`);
-    void onCommand(a).catch((e) => log((e as Error).message));
+    void (a === "panic" ? engine.panic() : onCommand(a)).catch((e) => log((e as Error).message));
   }, log, {
+    "chain-wallets": async (text, id) => chosen(id).setWallets(text),
+    "chain-on": async (_text, id) => chosen(id).activate(),
     check: async (text) => { const r = await check(text); flow.start(r.mint, r.name, r.creator); return r; },
     ...(setup ? {
       "real-look": (secret: string) => setup.look(secret), "real-on": (form: string) => setup.activate(form), "real-off": () => setup.remove(),
@@ -143,11 +154,12 @@ async function main() {
     loop("Historique des charts", 2, () => charts.history(drawn())),
     loop("Transactions en direct", 5, () => flow.tick()),
     loop("Arrêt d'urgence", 1, async () => {
-      if (store.takeStopFile()) await engine.panic();
+      if (store.takeStopFile()) await onCommand("panic");
     }),
-    (async () => { while (!stopping) await sleep(500); live.stop(); web.close(); web.closeAllConnections(); await engine.close(); store.save(state); process.exit(exitCode); })(),
+    (async () => { while (!stopping) await sleep(500); live.stop(); web.close(); web.closeAllConnections(); await engine.close(); await Promise.all(others.map((o) => o.close())); store.save(state); process.exit(exitCode); })(),
     // Chaque wallet a sa boucle : un wallet en erreur ne bloque pas les autres.
     ...cfg.wallets.map((w) => follow(w.address, w.label)),
+    ...others.flatMap((o) => o.loops().map(([name, seconds, run]) => loop(`${o.chain.name}, ${name}`, seconds, run))),
   ]);
 }
 

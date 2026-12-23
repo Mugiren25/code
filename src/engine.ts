@@ -39,10 +39,10 @@ export interface Deps {
   log(text: string): void;
   now(): number;
   live?: LiveExecution;
+  /** Monnaie du réseau. Les champs « Sol » sont dans cette monnaie. */
+  unit?: string;
 }
 
-const sol = (n: number) => `${n.toFixed(4)} SOL`;
-const signed = (n: number) => `${n >= 0 ? "+" : ""}${sol(n)}`;
 const errText = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]!.slice(0, 200) : String(e));
 
 /** Gain en % de ce qui reste à vendre : c'est lui qui déclenche stop-loss et prises de profit. */
@@ -67,8 +67,15 @@ export class Engine {
   constructor(cfg: Config, state: State, deps: Deps) {
     this.cfg = cfg; this.state = state; this.d = deps;
     this.tag = deps.live ? "[RÉEL]" : "[SIMULATION]";
-    this.labels = new Map(cfg.wallets.map((w) => [w.address, w.label]));
+    this.labels = new Map();
+    this.relabel();
   }
+
+  private sum(n: number) { return `${n.toFixed(4)} ${this.d.unit ?? "SOL"}`; }
+  private signed(n: number) { return `${n >= 0 ? "+" : ""}${this.sum(n)}`; }
+
+  /** À appeler quand la liste de wallets de la configuration a changé. */
+  relabel() { this.labels = new Map(this.cfg.wallets.map((w) => [w.address, w.label])); }
 
   equity() { return this.state.cashSol + Object.values(this.state.positions).reduce((s, p) => s + p.valueSol, 0); }
 
@@ -175,7 +182,7 @@ export class Engine {
     delete this.state.pendingBuys?.[mint];
     this.d.save(this.state);
     this.d.journal({ type: "buy", at: this.d.now(), mint, name: b.name, costSol, reason: b.reason });
-    this.d.notify(`${this.tag} Achat ${b.name} : ${sol(costSol)}\n${b.reason}\n${mint}`);
+    this.d.notify(`${this.tag} Achat ${b.name} : ${this.sum(costSol)}\n${b.reason}\n${mint}`);
   }
 
   private track(work: Promise<void>): Promise<void> {
@@ -294,7 +301,7 @@ export class Engine {
     const loss = this.state.day.startEquity - this.equity();
     if (!this.state.day.halted && loss >= this.cfg.risk.maxDailyLossSol) {
       this.state.day.halted = true;
-      this.d.notify(`${this.tag} Perte du jour : ${sol(loss)}. Plus aucun achat avant demain (UTC). Les positions ouvertes restent gérées.`);
+      this.d.notify(`${this.tag} Perte du jour : ${this.sum(loss)}. Plus aucun achat avant demain (UTC). Les positions ouvertes restent gérées.`);
     }
     this.d.save(this.state);
   }
@@ -399,7 +406,7 @@ export class Engine {
     this.d.journal(done
       ? { type: "close", at: this.d.now(), mint: p.mint, name: p.symbol, proceedsSol: proceeds, costSol: p.costSol, pnlSol: pnl, openedAt: p.openedAt, why }
       : { type: "partial", at: this.d.now(), mint: p.mint, name: p.symbol, proceedsSol: proceeds, why });
-    this.d.notify(`${this.tag} ${done ? "Vente" : "Vente partielle"} ${p.symbol} : ${sol(proceeds)}\nRaison : ${why}${done ? `\nRésultat : ${signed(pnl)}` : ""}`);
+    this.d.notify(`${this.tag} ${done ? "Vente" : "Vente partielle"} ${p.symbol} : ${this.sum(proceeds)}\nRaison : ${why}${done ? `\nRésultat : ${this.signed(pnl)}` : ""}`);
   }
 
   private rollDay() {
@@ -420,9 +427,9 @@ export class Engine {
     const s = this.state, eq = this.equity(), ps = Object.values(s.positions);
     return [
       `${this.tag} ${s.paused ? "En pause" : s.day.halted ? "Achats bloqués (perte du jour)" : "Actif"}`,
-      `Total : ${sol(eq)} (${signed(eq - s.startingSol)} depuis le début, ${signed(eq - s.day.startEquity)} aujourd'hui)`,
+      `Total : ${this.sum(eq)} (${this.signed(eq - s.startingSol)} depuis le début, ${this.signed(eq - s.day.startEquity)} aujourd'hui)`,
       `Positions : ${ps.length}`,
-      ...ps.map((p) => `- ${p.symbol} : ${signed(p.realizedSol + p.valueSol - p.costSol)}${p.noRouteSince ? " (invendable)" : ""}`),
+      ...ps.map((p) => `- ${p.symbol} : ${this.signed(p.realizedSol + p.valueSol - p.costSol)}${p.noRouteSince ? " (invendable)" : ""}`),
     ].join("\n");
   }
 }
