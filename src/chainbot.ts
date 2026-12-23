@@ -7,6 +7,7 @@ import type { Config } from "./config.ts";
 import { Engine, type Deps } from "./engine.ts";
 import { EvmMarket, EvmRpc, EvmWatcher, type EvmChain } from "./evm.ts";
 import { newState, Store } from "./store.ts";
+import { SUGGESTED } from "./suggested.ts";
 import { Board, type Action } from "./web.ts";
 
 export const MAX_WALLETS = 100;
@@ -155,7 +156,7 @@ export class ChainBot {
     return {
       ...this.board.snapshot(this.engine, this.cfg, false, Date.now() - this.okAt < 60_000, this.narrativeOn, this.charts), missing: [],
       chain: { id: this.chain.id, name: this.chain.name, unit: this.chain.unit },
-      evm: { wallets: this.cfg.wallets, problem: this.problem },
+      evm: { wallets: this.cfg.wallets, problem: this.problem, suggested: SUGGESTED[this.chain.id] ?? [] },
     };
   }
 }

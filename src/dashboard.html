@@ -93,7 +93,7 @@ dl{margin:0;display:grid;grid-template-columns:1fr auto}dl>*{margin:0;padding:7p
 <section class="panel p-net" hidden><h2><span id="nt"></span><span id="ns"></span></h2>
 <div id="ng"><form id="nf"><label for="nw">Les wallets que le bot doit étudier</label><p id="nh">Une adresse par ligne, qui commence par 0x. Tu peux ajouter un nom après. L’export d’Axiom marche aussi.</p>
 <textarea id="nw" rows="7" spellcheck="false" autocomplete="off" aria-describedby="nh" placeholder="0x… Paul&#10;0x… Marie"></textarea>
-<div class="nr"><label>Combien doivent acheter le même token <input id="nm" type="number" min="1" max="100" step="1" value="2"></label><button id="nsave">Enregistrer la liste</button></div></form>
+<div class="nr"><label>Combien doivent acheter le même token <input id="nm" type="number" min="1" max="100" step="1" value="2"></label><button type="button" id="nsug" hidden></button><button id="nsave">Enregistrer la liste</button></div></form>
 <div id="nact"><p id="nstep"></p><button id="ngo" type="button"></button><p id="nnote"></p></div></div><p id="nmsg" role="status"></p></section>
 <section class="panel p-cash"><h2><span>Argent du bot</span><span id="mt"></span></h2>
 <div class="cg"><div><p class="big"><b id="mfree"></b> disponible</p><p id="mused"></p></div>
@@ -506,6 +506,7 @@ function nets(){
   if(key!==netKey){const f=$('nets').contains(document.activeElement);netKey=key;$('nets').replaceChildren(...l.map(c=>{const cv=el('canvas');cv.width=cv.height=68;cv.setAttribute('aria-hidden','true');emblem(cv.getContext('2d'),34,34,c.id==='solana'?30:28,false,0,c.id);const b=el('button','',cv,el('span','',c.name,el('small','',c.unit)));b.type='button';b.setAttribute('aria-pressed',c.id===S.chain.id);b.onclick=()=>goNet(c.id);return b}));if(f)$('nets').querySelector('[aria-pressed=true]')?.focus()}
   const e=S.evm,n=e?.wallets.length??0,B=document.body.classList;B.toggle('evm',!!e);B.toggle('blank',!!e&&!n&&!S.closed&&!S.positions.length);document.querySelector('.p-net').hidden=!e;if(!e)return;
   if(formOf!==chain){formOf=chain;$('nw').value=e.wallets.map(w=>w.address+' '+w.label).join('\n');$('nm').value=n?S.minWallets:2}
+  $('nsug').hidden=!e.suggested.length;$('nsug').textContent=`Mettre les ${e.suggested.length} wallets proposés`;
   const saw=S.walletList.reduce((k,w)=>k+w.buys+w.sells,0),on=!S.paused;
   $('nt').textContent=`Bot ${S.chain.name}`;$('ns').textContent=!n?'pas encore de wallets':e.problem?'connexion en panne':S.live?'connecté':'connexion…';
   $('nstep').textContent=!n?'Étape 1 : colle ta liste et enregistre-la. Le bouton s’allumera ensuite.':on?`Le bot trade tout seul sur ${S.chain.name}, avec de l’argent fictif.`:`Le bot étudie ${n} wallet${n>1?'s':''} : ${saw} mouvement${saw>1?'s':''} vu${saw>1?'s':''} depuis le démarrage. Il ne trade pas encore.`;
@@ -564,6 +565,7 @@ $('mcopy').onclick=async()=>{try{await navigator.clipboard.writeText(S.wallet);$
 $('mcheck').onclick=async()=>{const b=$('mcheck'),m=$('mmsg');b.disabled=true;m.className='';m.textContent='Je regarde le wallet…';try{const d=await send('deposit');await load();m.className=d.warning?'bad':'good';m.textContent=(Math.abs(d.found)<1e-6?'Rien de nouveau pour l’instant. Un envoi peut prendre une minute.':d.found>0?`Reçu : ${sol(d.found)}. Le bot peut s’en servir.`:`Retrait pris en compte : ${sol(-d.found)}.`)+(d.warning?' '+d.warning:'')}catch(x){m.className='bad';m.textContent=x.message}finally{b.disabled=false}};
 $('nf').onsubmit=async e=>{e.preventDefault();const b=$('nsave'),m=$('nmsg');if(b.disabled)return;b.disabled=true;m.className='';m.textContent='J’enregistre…';
   try{const {count}=await send('chain-wallets',JSON.stringify({text:$('nw').value,minWallets:$('nm').value}));formOf='';m.className='good';m.textContent=count?`${count} wallet${count>1?'s':''} enregistré${count>1?'s':''}. Le bot commence à les étudier.`:'Liste vidée.';await load()}catch(x){m.className='bad';m.textContent=x.message}finally{b.disabled=false}};
+$('nsug').onclick=()=>{const t=$('nw'),l=S.evm.suggested.filter(w=>!t.value.toLowerCase().includes(w.address));t.value=[t.value.trim(),...l.map(w=>w.address+' '+w.label)].filter(Boolean).join('\n');const m=$('nmsg');m.className='';m.textContent='Liste remplie, clique sur « Enregistrer la liste ». Ces wallets ont gagné sur les 30 derniers jours. Rien ne dit qu’ils vont continuer : garde l’argent fictif.'};
 $('ngo').onclick=async()=>{const m=$('nmsg');m.className='';m.textContent='';try{await send(S.paused?'chain-on':'pause');await load()}catch(x){m.className='bad';m.textContent=x.message}};
 $('caform').onsubmit=async e=>{e.preventDefault();const out=$('cares'),b=$('cago');if(b.disabled)return;b.disabled=true;out.replaceChildren(el('p','','Vérification en cours, environ 10 secondes…'));
   try{const r=await fetch('/check',{method:'POST',headers:{'x-bot':'1'},body:$('ca').value});if(!r.ok){out.replaceChildren(el('p','bad',await r.text()));return}

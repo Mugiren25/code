@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { ChainBot, parseWallets } from "../src/chainbot.ts";
 import { ConfigSchema } from "../src/config.ts";
 import { CHAINS, EvmWatcher, impact, judgeToken, readSwap, type Security } from "../src/evm.ts";
+import { SUGGESTED } from "../src/suggested.ts";
 import type { WalletTrade } from "../src/types.ts";
 
 const ETH = CHAINS[0]!, W = "0x" + "a1".repeat(20), POOL = "0x" + "b2".repeat(20), MEME = "0x" + "c3".repeat(20), ROUTER = "0x" + "d4".repeat(20), BOTNET = "0x" + "e5".repeat(20);
@@ -78,4 +79,8 @@ test("réseaux 0x : rien ne trade avant le bouton, et la liste survit au redéma
   const s = bot.snapshot(); assert.deepEqual([s.wallets, s.minWallets, s.chain.unit, s.paused, s.real, s.evm.wallets[0]!.label], [1, 1, "ETH", false, false, "Paul"]);
   bot.setWallets(JSON.stringify({ text: "", minWallets: 2 })); assert.equal(bot.engine.state.paused, true);
   writeFileSync(join(dir, "wallets.json"), "{"); assert.equal(make().snapshot().wallets, 0);
+});
+
+test("réseaux 0x : les wallets proposés sont tous valides et différents", () => {
+  for (const l of Object.values(SUGGESTED)) assert.equal(parseWallets(l.map((w) => `${w.address} ${w.label}`).join("\n")).length, l.length);
 });
