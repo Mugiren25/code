@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { summarize, type Entry } from "./report.ts";
+import type { Rpc } from "./solana.ts";
 import { Wallet } from "./wallet.ts";
 
 export const REAL_DIR = "data-live";
@@ -31,6 +32,16 @@ export function loadReal(dir = REAL_DIR): { wallet: Wallet; limits: Limits } {
   const limits = LimitsSchema.safeParse(JSON.parse(readFileSync(limitsPath(dir), "utf8")));
   if (!limits.success) throw new Error(`${limitsPath(dir)} est invalide :\n${z.prettifyError(limits.error)}`);
   return { wallet: new Wallet(readFileSync(keyPath(dir), "utf8")), limits: limits.data };
+}
+
+/** Vérifie la clé du wallet réservé au bot. Lève une phrase claire si elle ne convient pas. */
+export async function checkWallet(secret: string, tracked: string[], rpc: Pick<Rpc, "call">) {
+  const { address } = new Wallet(secret), max = LimitsSchema.parse({}).maxWalletSol;
+  if (tracked.includes(address)) throw new Error("Cette adresse fait partie des wallets suivis. Prends un wallet neuf.");
+  const { value } = await rpc.call("getBalance", [address]) as { value: number };
+  const balance = value / 1e9;
+  if (balance > max) throw new Error(`Ce wallet contient plus de ${max} SOL. Laisse seulement ce que tu acceptes de perdre, puis recommence.`);
+  return { address, balance };
 }
 
 /** Ce qui manque à la simulation avant de risquer de l'argent. Vide = prêt. */

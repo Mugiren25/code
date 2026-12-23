@@ -10,7 +10,7 @@ import type { Flow } from "./flow.ts";
 import type { Check } from "./history.ts";
 import { notReady } from "./real.ts";
 import type { Entry } from "./report.ts";
-import type { Report } from "./scan.ts";
+import type { RealStatus } from "./switch.ts";
 
 export type Action = "pause" | "resume" | "panic" | "follow" | "unfollow";
 export interface JournalEntry extends Entry { mint?: string; name?: string; proceedsSol?: number; reason?: string }
@@ -51,11 +51,12 @@ export class Board {
       .map((e) => ({ at: e.at ?? 0, side: e.type === "buy" ? "buy" as const : "sell" as const, who: "Bot", bot: true }));
   }
 
+  history(): Entry[] { return this.entries; }
   /** Gain ou perte de chaque trade terminé, en SOL. */
   results() { return this.entries.flatMap((e) => (e.type === "close" && e.pnlSol !== undefined ? [e.pnlSol] : [])); }
   private lastAt(type: string) { return this.entries.findLast((e) => e.type === type)?.at ?? 0; }
 
-  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean, charts?: Charts, wallet?: string, flow?: Flow, checks: Check[] = []) {
+  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean, charts?: Charts, wallet?: string, flow?: Flow, checks: Check[] = [], setup?: RealStatus) {
     const s = engine.state, now = Date.now(), since = now - cfg.entry.windowMinutes * 60_000;
     const label = new Map(cfg.wallets.map((w) => [w.address, w.label]));
     const names = (list: string[]) => list.map((w) => label.get(w) ?? w.slice(0, 4));
@@ -84,7 +85,7 @@ export class Board {
       trades: closes.slice(-50).reverse().map((e) => ({ at: e.at, mint: e.mint, name: e.name, cost: e.costSol, pnl: e.pnlSol, why: e.why })),
       rejected: this.entries.reduce((n, e) => n + (e.type === "reject" ? 1 : 0), 0),
       rejects: this.entries.filter((e) => e.type === "reject").slice(-12).reverse().map((e) => ({ at: e.at, mint: e.mint, name: e.name, why: e.why })),
-      feed: this.feed.slice(0, 30), flow: flow?.view() ?? null, checks,
+      feed: this.feed.slice(0, 30), flow: flow?.view() ?? null, checks, setup: setup ?? null,
       charts: charts?.view(this.chartMints(engine, charts), (m) => this.botMarks(m), now) ?? [],
     };
   }
@@ -102,11 +103,11 @@ const ACTIONS = new Set(["pause", "resume", "panic", "follow", "unfollow"]);
 
 async function readText(req: IncomingMessage, max = 2000) {
   let text = "";
-  for await (const part of req) { text += part; if (text.length > max) throw new Error("Texte trop long. Colle seulement la CA."); }
+  for await (const part of req) { text += part; if (text.length > max) throw new Error("Texte trop long."); }
   return text;
 }
 
-export function serve(port: number, snapshot: () => object, act: (a: Action) => void, log: (t: string) => void, check?: (text: string) => Promise<Report>): Server {
+export function serve(port: number, snapshot: () => object, act: (a: Action) => void, log: (t: string) => void, posts: Record<string, (text: string) => Promise<object>> = {}): Server {
   const server = createServer((req, res) => {
     const send = (code: number, type: string, body: string) => {
       res.writeHead(code, {
@@ -121,8 +122,9 @@ export function serve(port: number, snapshot: () => object, act: (a: Action) => 
       if (req.method === "GET" && req.url === "/state") return send(200, "application/json", JSON.stringify(snapshot()));
       const action = req.url?.slice(1) ?? "";
       if (req.method === "POST" && ACTIONS.has(action)) { act(action as Action); return send(200, "application/json", "{}"); }
-      if (req.method === "POST" && action === "check" && check) {
-        return void readText(req).then(check).then((r) => send(200, "application/json", JSON.stringify(r)), (e) => send(400, "text/plain", (e as Error).message));
+      const post = req.method === "POST" && Object.hasOwn(posts, action) ? posts[action] : undefined;
+      if (post) {
+        return void readText(req).then(post).then((r) => send(200, "application/json", JSON.stringify(r)), (e) => send(400, "text/plain", (e as Error).message));
       }
       send(404, "text/plain", "Introuvable");
     } catch (e) { log(`Tableau de bord : ${(e as Error).message}`); if (!res.headersSent) send(500, "text/plain", "Erreur"); }

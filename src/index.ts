@@ -13,6 +13,7 @@ import { evaluateSafety, getSafetyFacts } from "./safety.ts";
 import { asText, createScanner } from "./scan.ts";
 import { Rpc, WalletWatcher } from "./solana.ts";
 import { newState, Store } from "./store.ts";
+import { RealSetup } from "./switch.ts";
 import { Telegram, type Command } from "./telegram.ts";
 import { Trader } from "./trader.ts";
 import { Board, serve } from "./web.ts";
@@ -57,7 +58,18 @@ async function main() {
   });
   await engine.recover();
 
-  let stopping = false;
+  let stopping = false, exitCode = 0;
+  // Le lanceur Windows relance le bot dans l'autre mode quand il voit ces codes.
+  const SWITCH = { real: 42, simulation: 43 };
+  const setup = real ? undefined : new RealSetup({ rpc, tracked: cfg.wallets.map((w) => w.address), entries: () => screen.history() });
+  const changeMode = async (to: "real" | "simulation") => {
+    if (to === "real" && !setup?.status.active) throw new Error("Active d'abord le mode réel.");
+    if (to === "simulation" && (Object.keys(state.positions).length || Object.keys(state.pendingBuys ?? {}).length)) throw new Error("Il reste des positions ouvertes. Clique sur « Tout vendre » et attends que ce soit fini.");
+    if (process.env.BOT_SWITCH !== "1") throw new Error(`Ferme la fenêtre du bot, puis lance ${to === "real" ? "« 2 Demarrer en ARGENT REEL »" : "« 1 Demarrer le bot »"}.`);
+    log(to === "real" ? "Passage en ARGENT RÉEL demandé depuis la page" : "Retour en simulation demandé depuis la page");
+    exitCode = SWITCH[to]; stopping = true;
+    return {};
+  };
   const stop = () => { if (stopping) process.exit(1); stopping = true; log("Arrêt en cours..."); };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
@@ -93,12 +105,18 @@ async function main() {
   const flow = new Flow(rpc, log);
   const charts = new Charts(log), drawn = () => screen.chartMints(engine, charts);
   // Un port par mode : la simulation et le réel ne peuvent pas être confondus.
-  const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list), (a) => {
+  const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list, setup?.status), (a) => {
     if (a === "follow") return flow.resume();
     if (a === "unfollow") return flow.stop();
     log(`Demande depuis le tableau de bord : ${{ pause: "pause", resume: "reprise", panic: "tout vendre" }[a]}`);
     void onCommand(a).catch((e) => log((e as Error).message));
-  }, log, async (text) => { const r = await check(text); flow.start(r.mint, r.name, r.creator); return r; });
+  }, log, {
+    check: async (text) => { const r = await check(text); flow.start(r.mint, r.name, r.creator); return r; },
+    ...(setup ? {
+      "real-look": (secret: string) => setup.look(secret), "real-on": (form: string) => setup.activate(form), "real-off": () => setup.remove(),
+      "go-real": () => changeMode("real"),
+    } : { "go-simulation": () => changeMode("simulation") }),
+  });
 
   const follow = async (address: string, label: string) => {
     while (!stopping) {
@@ -127,7 +145,7 @@ async function main() {
     loop("Arrêt d'urgence", 1, async () => {
       if (store.takeStopFile()) await engine.panic();
     }),
-    (async () => { while (!stopping) await sleep(500); live.stop(); web.close(); web.closeAllConnections(); await engine.close(); store.save(state); process.exit(0); })(),
+    (async () => { while (!stopping) await sleep(500); live.stop(); web.close(); web.closeAllConnections(); await engine.close(); store.save(state); process.exit(exitCode); })(),
     // Chaque wallet a sa boucle : un wallet en erreur ne bloque pas les autres.
     ...cfg.wallets.map((w) => follow(w.address, w.label)),
   ]);

@@ -43,11 +43,19 @@ switch ($action) {
       if ([Win.Api]::GetConsoleMode($h, [ref]$mode)) { [Win.Api]::SetConsoleMode($h, [uint32](($mode -band 0xFFFFFFBFL) -bor 0x80)) | Out-Null }
     } catch { Write-Host "Attention : la mise en veille de l'ordinateur arrêtera le bot." }
     Write-Host 'Laisse cette fenêtre ouverte. Pour arrêter le bot : Ctrl+C, ou ferme-la.'
+    $env:BOT_SWITCH = '1' # la page peut demander de changer de mode
     $env:BOT_OPEN = '1' # ouvre le tableau de bord dans le navigateur, au premier démarrage seulement
     while ($true) {
       $began = Get-Date
       & $node @botArgs
       if ($LASTEXITCODE -eq 0) { break }
+      if ($LASTEXITCODE -eq 42 -or $LASTEXITCODE -eq 43) {
+        $botArgs = @('src/index.ts')
+        if ($LASTEXITCODE -eq 42) { $botArgs += '--real'; Write-Host 'ARGENT RÉEL' -ForegroundColor Red } else { Write-Host 'Retour en simulation.' }
+        try { $host.UI.RawUI.WindowTitle = $(if ($LASTEXITCODE -eq 42) { 'Bot memecoin - ARGENT REEL' } else { 'Bot memecoin (simulation)' }) } catch { }
+        $env:BOT_OPEN = '1'
+        continue
+      }
       if (((Get-Date) - $began).TotalSeconds -lt 30) { Write-Host 'Le bot ne démarre pas. Lis le message ci-dessus.'; break }
       Write-Host 'Le bot s''est arrêté. Nouvel essai dans 10 secondes...'
       $env:BOT_OPEN = '0'

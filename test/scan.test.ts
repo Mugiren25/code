@@ -82,7 +82,7 @@ test("CA envoyée sur Telegram : seulement depuis le bon chat", () => {
 });
 
 test("tableau de bord : vérifie une CA, refuse les autres sites et les textes trop longs", async () => {
-  const server = serve(0, () => ({}), () => {}, () => {}, scanner());
+  const server = serve(0, () => ({}), () => {}, () => {}, { check: scanner() });
   await once(server, "listening");
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = (body: string, origin = url) => fetch(`${url}/check`, { method: "POST", headers: { "x-bot": "1", origin }, body });

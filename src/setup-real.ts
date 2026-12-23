@@ -3,10 +3,9 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { loadConfig, loadEnv } from "./config.ts";
-import { LimitsSchema, notReady, REAL_DIR, saveReal, summarize } from "./real.ts";
+import { checkWallet, LimitsSchema, notReady, REAL_DIR, saveReal, summarize } from "./real.ts";
 import { Rpc } from "./solana.ts";
 import { Store } from "./store.ts";
-import { Wallet } from "./wallet.ts";
 
 let hidden = false;
 const out = new Writable({ write(chunk, _e, done) { if (!hidden) process.stdout.write(chunk); done(); } });
@@ -41,12 +40,9 @@ async function main() {
   }
   console.log("\nColle la clé privée du compte RÉSERVÉ AU BOT. Jamais celle de ton wallet principal, jamais les 12 mots.");
   const secret = await ask("Clé privée (rien ne s'affiche, c'est normal) : ", true);
-  const wallet = new Wallet(secret);
-  if (loadConfig().wallets.some((w) => w.address === wallet.address)) throw new Error("Cette adresse fait partie des wallets suivis. Prends un wallet neuf.");
-  const { value } = await new Rpc(loadEnv().rpcUrl).call("getBalance", [wallet.address]) as { value: number };
+  const wallet = await checkWallet(secret, loadConfig().wallets.map((w) => w.address), new Rpc(loadEnv().rpcUrl));
   const limits = LimitsSchema.parse({});
-  console.log(`\nAdresse : ${wallet.address}\nSolde : ${(value / 1e9).toFixed(4)} SOL`);
-  if (value / 1e9 > limits.maxWalletSol) throw new Error(`Ce wallet contient plus de ${limits.maxWalletSol} SOL. Laisse seulement ce que tu acceptes de perdre, puis recommence.`);
+  console.log(`\nAdresse : ${wallet.address}\nSolde : ${wallet.balance.toFixed(4)} SOL`);
   console.log(`Limites : ${limits.positionSol} SOL maximum par achat (${limits.positionSol / 2} sans clé Claude), ${limits.maxPositions} positions, achats bloqués après ${limits.maxDailyLossSol} SOL perdus dans la journée.`);
   if (await ask("\nC'est bien l'adresse du wallet du bot ? Tape ARGENT REEL pour activer, ou Entrée pour annuler : ") !== "ARGENT REEL") { console.log("Rien n'a été activé."); return; }
   saveReal(secret, limits);
