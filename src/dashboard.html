@@ -396,28 +396,27 @@ function wheel(ms){
 function roue(){wheelData();side();$('wheel').setAttribute('aria-label',`Roue du bot : ${S.positions.length} positions, ${S.watching.length} tokens repérés, solde ${sol(S.equity,2)}`);wheel(performance.now())}
 let turned=0;const roll=n=>{requestAnimationFrame(roll);if(style!=='roue'||calm.matches||n-turned<30)return;turned=n;wheel(n)};requestAnimationFrame(roll);
 new ResizeObserver(()=>{if(S&&style==='roue')wheel(performance.now())}).observe($('wheel'));
-// Carte à partager. L'image est fabriquée ici, rien n'est envoyé. En simulation, elle le dit toujours.
+// Carte à partager. En anglais, et seulement en argent réel : un gain fictif ne se partage pas. L'image est fabriquée ici, rien n'est envoyé.
 let trade=null,photo=null;const cc=$('cardc');
 function drawCard(){
-  const g=cc.getContext('2d'),W=1200,H=800,t=trade,win=t.pnl>=0,col=win?'#2fe6a8':'#ff4d67',F='"Segoe UI",system-ui,sans-serif',pct=t.pnl/t.cost*100;
+  const g=cc.getContext('2d'),W=1200,H=800,t=trade,win=t.pnl>=0,col=win?'#2fe6a8':'#ff4d67',F='"Segoe UI",system-ui,sans-serif',pct=t.pnl/t.cost*100,en=(n,d)=>Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}),pm=n=>n<0?'-':'+';
   const say=(x,y,text,size,weight,color,align='left',max=1e4)=>{g.fillStyle=color;g.textAlign=align;do g.font=`${weight} ${size}px ${F}`;while(g.measureText(text).width>max&&--size>12);g.fillText(text,x,y)};
   g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.shadowBlur=0;g.fillStyle='#090c13';g.fillRect(0,0,W,H);
   if(photo){const k=Math.max(W/photo.width,H/photo.height),w=photo.width*k,h=photo.height*k;g.drawImage(photo,(W-w)/2,(H-h)/2,w,h);const l=g.createLinearGradient(0,0,W,0);l.addColorStop(0,'#090c13f2');l.addColorStop(.55,'#090c13b8');l.addColorStop(1,'#090c1355');g.fillStyle=l;g.fillRect(0,0,W,H)}
   else{const l=g.createRadialGradient(930,400,40,930,400,560);l.addColorStop(0,win?'#14f19530':'#ff4d6730');l.addColorStop(1,'#0000');g.fillStyle=l;g.fillRect(0,0,W,H);
     for(let i=0;i<16;i++){const x=640+i*36,k=win?i/15:1-i/15,y=640-k*430+Math.sin(i*1.9)*34,h=34+Math.abs(Math.sin(i*2.7))*62,up=Math.sin(i*2.3)>(win?-.45:.45);g.globalAlpha=.2+.55*i/15;g.fillStyle=up?'#2fe6a8':'#ff4d67';g.fillRect(x+8,y-24,3,h+48);g.fillRect(x,y,19,h)}g.globalAlpha=1}
-  emblem(g,96,84,46,false,0);say(156,99,'Bot memecoin',38,700,'#f4f6fb');
-  if(!S.real){g.font=`800 25px ${F}`;const w=g.measureText('SIMULATION').width+44;g.fillStyle='#ffb938';g.beginPath();g.roundRect(W-56-w,56,w,54,10);g.fill();say(W-56-w/2,92,'SIMULATION',25,800,'#120a12','center')}
+  emblem(g,96,84,46,false,0);say(156,99,'Memecoin Bot',38,700,'#f4f6fb');
   say(56,232,t.name,60,700,'#fff','left',700);
-  const big=(t.pnl<0?'−':'+')+nf(Math.abs(t.pnl),3)+' SOL';g.fillStyle=col;g.beginPath();g.roundRect(56,268,560,122,8);g.fill();emblemFlat(g,118,329,58);say(176,356,big,72,800,'#07090d','left',420);
-  [['Résultat',(pct<0?'−':'+')+nf(Math.abs(pct),1)+' %',col],['Mise',sol(t.cost),'#fff'],[t.open?'Valeur actuelle':'Récupéré',sol(t.cost+t.pnl),'#fff']].forEach(([k,v,c],i)=>{say(60,466+i*62,k,33,400,'#d3d9e6');say(612,466+i*62,v,33,700,c,'right')});
+  const big=pm(t.pnl)+en(t.pnl,3)+' SOL';g.fillStyle=col;g.beginPath();g.roundRect(56,268,560,122,8);g.fill();emblemFlat(g,118,329,58);say(176,356,big,72,800,'#07090d','left',420);
+  [['PNL',pm(pct)+en(pct,2)+'%',col],['Invested',en(t.cost,3)+' SOL','#fff'],[t.open?'Position':'Returned',en(t.cost+t.pnl,3)+' SOL','#fff']].forEach(([k,v,c],i)=>{say(60,466+i*62,k,33,400,'#d3d9e6');say(612,466+i*62,v,33,700,c,'right')});
   const who=$('cname').value.trim().replace(/^@+/,'');if(who)say(56,700,'@'+who,44,700,'#fff','left',760);
-  say(56,748,(t.open?'Position en cours, ':'Trade terminé, ')+day(t.at)+(S.real?'':' · argent fictif'),24,400,'#b4bccd');
-  cc.setAttribute('aria-label',`${t.name}, ${big}${S.real?'':', simulation'}`);
+  say(56,748,(t.open?'Open position, ':'Closed trade, ')+new Date(t.at).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}),24,400,'#b4bccd');
+  cc.setAttribute('aria-label',`${t.name}, ${big}`);
 }
 function emblemFlat(g,x,y,r){g.fillStyle='#07090d';g.beginPath();for(const [cy,k] of [[-.5,1],[0,-1],[.5,1]]){const w=.66*r,h=.14*r,e=.13*r*k,Y=y+cy*r;g.moveTo(x-w+e,Y-h);g.lineTo(x+w+e,Y-h);g.lineTo(x+w-e,Y+h);g.lineTo(x-w-e,Y+h);g.closePath()}g.fill()}
-const shareBtn=t=>{const b=el('button','shr','Partager');b.setAttribute('aria-label',`Partager le trade ${t.name}`);b.onclick=()=>{trade=t;$('cmsg').textContent=S.real?'':'Le bot est en simulation : la carte l’indique.';drawCard();$('card').showModal()};return b};
-const openCard=p=>({name:p.name,cost:p.cost,pnl:p.pnl,at:p.openedAt,open:true}),canShare=t=>t.cost>0&&Number.isFinite(t.pnl);
-{const png=()=>new Promise((ok,no)=>cc.toBlob(b=>b?ok(b):no(new Error('image')),'image/png')),file=()=>'trade-'+(trade.name.replace(/[^a-z0-9]+/gi,'-').replace(/^-+|-+$/g,'')||'memecoin').slice(0,30)+(S.real?'':'-simulation')+'.png',msg=x=>{$('cmsg').textContent=x};
+const shareBtn=t=>{const b=el('button','shr','Partager');b.setAttribute('aria-label',`Partager le trade ${t.name}`);b.onclick=()=>{trade=t;$('cmsg').textContent='';drawCard();$('card').showModal()};return b};
+const openCard=p=>({name:p.name,cost:p.cost,pnl:p.pnl,at:p.openedAt,open:true}),canShare=t=>S.real&&t.cost>0&&Number.isFinite(t.pnl);
+{const png=()=>new Promise((ok,no)=>cc.toBlob(b=>b?ok(b):no(new Error('image')),'image/png')),file=()=>'trade-'+(trade.name.replace(/[^a-z0-9]+/gi,'-').replace(/^-+|-+$/g,'')||'memecoin').slice(0,30)+'.png',msg=x=>{$('cmsg').textContent=x};
 try{$('cname').value=localStorage.getItem('pseudo')||''}catch{}
 $('cname').oninput=()=>{try{localStorage.setItem('pseudo',$('cname').value)}catch{}drawCard()};
 $('cphoto').onclick=()=>$('cfile').click();$('cnophoto').onclick=()=>{photo=null;$('cnophoto').hidden=true;drawCard()};
