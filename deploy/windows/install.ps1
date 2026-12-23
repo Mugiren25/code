@@ -83,7 +83,8 @@ try {
   while ($true) {
     & $node src/check.ts
     if ($LASTEXITCODE -eq 0) { break }
-    Write-Host "`nUn service ne répond pas (ligne ÉCHEC). Si c'est la ligne RPC, colle une autre adresse." -ForegroundColor Yellow
+    Write-Host "`nUn service ne répond pas (ligne ÉCHEC). Souvent, il est juste surchargé." -ForegroundColor Yellow
+    if ((Ask 'Appuie sur Entrée pour réessayer, ou tape CHANGER pour coller une autre adresse RPC') -ne 'CHANGER') { continue }
     $rpc = Ask-Rpc
     $lines = [IO.File]::ReadAllLines($envFile) | ForEach-Object { if ($_ -like 'SOLANA_RPC_URL=*') { "SOLANA_RPC_URL=`"$rpc`"" } else { $_ } }
     Write-Text $envFile (($lines -join "`n") + "`n")

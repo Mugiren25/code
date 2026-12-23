@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fetchJson, RateLimiter } from "./http.ts";
+import { fetchJson, RateLimiter, sleep } from "./http.ts";
 import type { State, WalletTrade } from "./types.ts";
 
 export const WSOL = "So11111111111111111111111111111111111111112";
@@ -65,20 +65,28 @@ export function parseTrades(tx: Tx, wallet: string): WalletTrade[] {
 /** Le RPC a répondu, mais refuse cette requête précise. */
 export class RpcError extends Error {}
 
+const BUSY = /overloaded|try again|too many requests|rate limit/i;
+
 export class Rpc {
   private url: string;
   private limiter: RateLimiter;
-  constructor(url: string) {
-    this.url = url;
+  private retryMs: number;
+  constructor(url: string, retryMs = 700) {
+    this.url = url; this.retryMs = retryMs;
     this.limiter = new RateLimiter(url.includes("api.mainnet-beta.solana.com") ? 300 : 100);
   }
   async call(method: string, params: unknown[]): Promise<unknown> {
-    const r = await fetchJson(`RPC ${method}`, this.url, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    }, { limiter: this.limiter }) as { result?: unknown; error?: { message?: string } };
-    if (r.error) throw new RpcError(`RPC ${method} : ${r.error.message ?? "erreur"}`);
-    return r.result;
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetchJson(`RPC ${method}`, this.url, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      }, { limiter: this.limiter }) as { result?: unknown; error?: { message?: string } };
+      if (!r.error) return r.result;
+      const message = r.error.message ?? "erreur";
+      // Surcharge passagère du fournisseur : sans nouvel essai, un achat valable serait refusé.
+      if (attempt >= 4 || !BUSY.test(message)) throw new RpcError(`RPC ${method} : ${message}`);
+      await sleep(this.retryMs * 2 ** attempt);
+    }
   }
 }
 

@@ -18,7 +18,7 @@ async function step<T>(name: string, run: () => Promise<T>): Promise<T | undefin
 const pairs = await step("DexScreener", () => getPairs(mint));
 if (pairs?.[0]) console.log(`       ${pairs[0].symbol}, liquidité $${pairs[0].liquidityUsd}`);
 const facts = await step("RPC Solana (sécurité du token)", () => getSafetyFacts(new Rpc(env.rpcUrl), mint, pairs ?? []));
-if (!facts) console.log("       Sans cette vérification, le bot refuse tous les achats. Le RPC public la bloque souvent : mets un RPC dédié dans .env.");
+if (!facts) console.log("       Sans cette vérification, le bot refuse tous les achats. Si le message dit « overloaded » ou « try again », ton adresse est bonne : réessaie dans quelques minutes. Sinon, vérifie ton adresse RPC.");
 if (facts) console.log(`       refus : ${evaluateSafety(facts, cfg.safety).join(" ; ") || "aucun"}`);
 const jup = new Jupiter(env.jupiterKey);
 const raw = await step("Jupiter achat", () => jup.buy(mint, 0.1));

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { ConfigSchema } from "../src/config.ts";
 import { summarize } from "../src/report.ts";
 import { evaluateSafety, getSafetyFacts, type SafetyFacts } from "../src/safety.ts";
-import { parseTrades, RpcError, WalletWatcher, WSOL, type Tx } from "../src/solana.ts";
+import { parseTrades, RpcError, WalletWatcher, WSOL, type Tx, Rpc } from "../src/solana.ts";
 import { newState, Store } from "../src/store.ts";
 import { parseCommand } from "../src/telegram.ts";
 import type { WalletTrade } from "../src/types.ts";
@@ -126,4 +126,17 @@ test("rapport", () => {
   assert.match(summarize([]), /Aucun trade/);
   const r = summarize([1, -0.5, -0.2].map((pnlSol) => ({ type: "close", pnlSol })));
   assert.match(r, /\+0\.3000/); assert.match(r, /sans le meilleur trade : -0\.7000/); assert.match(r, /baisse : -0\.7000/);
+});
+
+test("RPC : réessaie une surcharge passagère, pas une vraie erreur", async (t) => {
+  const replies = ["account index service overloaded, please try again", "Too many requests", null, "Invalid param"];
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    const m = replies[calls++];
+    return new Response(JSON.stringify(m ? { error: { message: m } } : { result: 7 }));
+  });
+  const rpc = new Rpc("https://x.test", 1);
+  assert.equal(await rpc.call("a", []), 7);
+  await assert.rejects(rpc.call("a", []), /Invalid param/);
+  assert.equal(calls, 4);
 });
