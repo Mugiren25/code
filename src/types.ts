@@ -36,6 +36,8 @@ export interface Position {
   sellers: string[];
   noRouteSince: number | null;
   reason: string;
+  /** Meilleur gain atteint, en %. */
+  peakPct?: number;
   /** Mode réel : sortie décidée, à retenter jusqu'à la vente. */
   exiting?: string;
   /** Mode réel : dernier mouvement confirmé. */
@@ -56,6 +58,6 @@ export interface State {
   positions: Record<string, Position>;
   cooldowns: Record<string, number>;
   pendingBuys?: Record<string, PendingBuy>;
-  /** Réglages d'argent choisis sur la page, en simulation. Ils remplacent ceux de la configuration. */
-  money?: { stake: number; dailyLoss: number };
+  /** Réglages choisis sur la page. Absents ou `auto` = calculés par le bot d'après le solde. */
+  money?: { auto?: boolean; stake?: number; dailyLoss?: number; stopLossPct?: number; takeProfits?: number[]; protectAfterPct?: number };
 }

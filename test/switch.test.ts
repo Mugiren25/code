@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { loadReal } from "../src/real.ts";
 import { Store } from "../src/store.ts";
-import { RealSetup } from "../src/switch.ts";
+import { NOTICE_MS, RealSetup } from "../src/switch.ts";
 import { base58Encode } from "../src/wallet.ts";
 
 const key = () => {
@@ -53,4 +53,29 @@ test("argent réel : la clé ne peut pas changer pendant que le bot réel tourne
   // Le verrou du même processus est réutilisable : on simule un autre programme vivant.
   unlock(); (await import("node:fs")).writeFileSync(join(dir, "bot.lock"), String(process.ppid));
   await assert.rejects(s.activate(form(key())), /tourne déjà/);
+});
+
+test("passage automatique : attend une bonne simulation et un wallet approvisionné, puis laisse 2 minutes", async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "auto-")), "data-live"), w = { sol: 0, n: 40, pnl: 0.01 };
+  const entries = () => Array.from({ length: w.n }, (_, i) => ({ type: "close", at: i * 14_400_000, pnlSol: w.pnl }));
+  const s = new RealSetup({ dir, tracked: [], entries, rpc: { call: async () => ({ value: w.sol * 1e9 }) } }), k = key();
+  await assert.rejects(s.activate(form(k, { auto: true, confirm: "" })), /ARGENT REEL/);
+  await s.activate(form(k, { auto: true }));
+  assert.equal(s.status.auto, true); assert.equal(s.blockers().length, 2);
+  assert.equal(await s.due(0), false);
+  w.n = 100; w.pnl = -0.01; assert.equal(await s.due(0), false); assert.match(s.blockers().join(), /ne gagne pas/);
+  w.pnl = 0.01; assert.equal(await s.due(0), false); assert.match(s.status.autoProblem!, /Envoie au moins 0\.07/);
+  w.sol = 3; assert.equal(await s.due(0), false); assert.match(s.status.autoProblem!, /Retire/);
+  w.sol = 0.5; assert.equal(await s.due(1000), false); assert.equal(s.status.switchAt, 1000 + NOTICE_MS);
+  assert.equal(await s.due(1000 + NOTICE_MS - 1), false); assert.equal(await s.due(1000 + NOTICE_MS), true);
+  w.sol = 0; assert.equal(await s.due(1e9), false); assert.equal(s.status.switchAt, null, "le délai repart de zéro");
+  w.sol = 0.5; await s.due(0); const off = await s.stopAuto();
+  assert.deepEqual([off.active, off.auto, off.switchAt, await s.due(1e9)], [true, false, null, false]);
+});
+
+test("passage automatique : annulé avant la fin, la clé est effacée", async () => {
+  const { s, dir } = setup(); await s.activate(form(key(), { auto: true }));
+  assert.equal(existsSync(join(dir, "auto.json")), true);
+  assert.equal((await s.stopAuto()).active, false);
+  assert.deepEqual([existsSync(join(dir, "wallet.key")), existsSync(join(dir, "auto.json"))], [false, false]);
 });

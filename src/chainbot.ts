@@ -6,6 +6,9 @@ import { Charts } from "./charts.ts";
 import type { Config } from "./config.ts";
 import { Engine, type Deps } from "./engine.ts";
 import { EvmMarket, EvmRpc, EvmWatcher, type EvmChain } from "./evm.ts";
+import { createEvmScanner } from "./evmscan.ts";
+import { History } from "./history.ts";
+import type { Report } from "./scan.ts";
 import { newState, Store } from "./store.ts";
 import { SUGGESTED } from "./suggested.ts";
 import { Board, type Action } from "./web.ts";
@@ -52,6 +55,8 @@ export class ChainBot {
   private charts: Charts;
   private watcher: EvmWatcher;
   private path: string;
+  private history: History;
+  private scan: (text: string) => Promise<Report>;
   private narrativeOn: boolean;
   private okAt = 0;
   private problem: string | null = null;
@@ -66,7 +71,7 @@ export class ChainBot {
     // Les champs « Sol » contiennent ici des montants dans la monnaie du réseau.
     this.cfg = {
       ...o.base, wallets: [], startingBalanceSol: chain.start,
-      entry: { ...o.base.entry, positionSol: chain.position }, risk: { maxDailyLossSol: chain.dailyLoss }, costs: { ...o.base.costs, networkFeeSol: chain.fee },
+      exit: structuredClone(o.base.exit), entry: { ...o.base.entry, positionSol: chain.position }, risk: { maxDailyLossSol: chain.dailyLoss }, costs: { ...o.base.costs, networkFeeSol: chain.fee },
     };
     const log = (text: string) => { console.log(`${new Date().toISOString()} [${chain.name}] ${text}`); this.board.log(text); };
     this.log = log;
@@ -80,6 +85,12 @@ export class ChainBot {
       quoteBuy: (m, s) => market.buy(m, s), quoteSell: (m, r) => market.sell(m, r),
       save: (s) => this.store.save(s), journal: (e) => { this.store.journal(e); this.board.journal(e); },
       notify: (text) => { log(text); o.send?.(`${chain.name}\n${text}`); }, log, now: Date.now, unit: chain.unit,
+    });
+    this.history = new History(join(dir, "ca.json"), log);
+    const cfg = this.cfg;
+    this.scan = createEvmScanner({
+      chain, market, safety: this.cfg.safety, get stopLossPct() { return cfg.exit.stopLossPct; }, results: () => this.board.results(),
+      buyers: (ca) => { const names = new Map(this.cfg.wallets.map((w) => [w.address, w.label])); return (this.engine.state.signals[ca] ?? []).map((s) => names.get(s.wallet) ?? s.wallet.slice(0, 6)); },
     });
     this.loadWallets();
   }
@@ -114,6 +125,8 @@ export class ChainBot {
     this.log(wallets.length ? `${wallets.length} wallets enregistrés` : "Liste de wallets vidée");
     return { count: wallets.length };
   }
+  /** Vérifie une CA et la garde dans l'historique de ce réseau. */
+  async check(text: string) { const r = await this.scan(text); this.history.add(r); return r; }
   activate() {
     if (!this.cfg.wallets.length) throw new Error("Ajoute d'abord ta liste de wallets.");
     this.engine.setPaused(false);
@@ -154,7 +167,7 @@ export class ChainBot {
 
   snapshot() {
     return {
-      ...this.board.snapshot(this.engine, this.cfg, false, Date.now() - this.okAt < 60_000, this.narrativeOn, this.charts), missing: [],
+      ...this.board.snapshot(this.engine, this.cfg, false, Date.now() - this.okAt < 60_000, this.narrativeOn, this.charts, undefined, undefined, this.history.list), missing: [],
       chain: { id: this.chain.id, name: this.chain.name, unit: this.chain.unit },
       evm: { wallets: this.cfg.wallets, problem: this.problem, suggested: SUGGESTED[this.chain.id] ?? [] },
     };

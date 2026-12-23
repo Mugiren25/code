@@ -19,6 +19,8 @@ export const ConfigSchema = z.strictObject({
     takeProfits: z.array(z.strictObject({ gainPct: z.number().positive(), sellPct: pct })).default([
       { gainPct: 50, sellPct: 33 }, { gainPct: 100, sellPct: 33 }, { gainPct: 300, sellPct: 34 },
     ]),
+    /** Après ce gain, le trade est vendu s'il redescend au prix d'achat. 0 = jamais. */
+    protectAfterPct: z.number().min(0).default(25),
     maxHoldMinutes: z.number().positive().default(240),
     walletsSellingToExit: z.number().int().min(1).default(1),
   }).prefault({}),

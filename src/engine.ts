@@ -45,6 +45,8 @@ export interface Deps {
 
 /** Argent fictif maximum sur un réseau. */
 const MAX_FUNDS = 100_000;
+/** Réglage automatique : part du solde misée par trade, et perdue au plus dans la journée avant de bloquer les achats. */
+const AUTO_STAKE = 0.1, AUTO_DAILY_LOSS = 0.15;
 
 const errText = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]!.slice(0, 200) : String(e));
 
@@ -66,13 +68,16 @@ export class Engine {
   private sellFailures = new Map<string, { count: number; retryAt: number }>();
   private panics = 0;
   private closed = false;
+  private base: { stake: number; dailyLoss: number; stopLossPct: number; protectAfterPct: number; takeProfits: { gainPct: number; sellPct: number }[] };
+  private movedAt = 0;
 
   constructor(cfg: Config, state: State, deps: Deps) {
     this.cfg = cfg; this.state = state; this.d = deps;
     this.tag = deps.live ? "[RÉEL]" : "[SIMULATION]";
     this.labels = new Map();
     this.relabel();
-    if (state.money && !deps.live) this.useMoney(state.money);
+    this.base = { stake: cfg.entry.positionSol, dailyLoss: cfg.risk.maxDailyLossSol, stopLossPct: cfg.exit.stopLossPct, protectAfterPct: cfg.exit.protectAfterPct, takeProfits: cfg.exit.takeProfits };
+    this.tune();
   }
 
   private sum(n: number) { return `${n.toFixed(4)} ${this.d.unit ?? "SOL"}`; }
@@ -83,12 +88,32 @@ export class Engine {
 
   equity() { return this.state.cashSol + Object.values(this.state.positions).reduce((s, p) => s + p.valueSol, 0); }
 
-  private useMoney(m: { stake: number; dailyLoss: number }) { this.cfg.entry.positionSol = m.stake; this.cfg.risk.maxDailyLossSol = m.dailyLoss; }
+  /** Réglages en cours, pour la page. */
+  settings() {
+    const { entry, risk, exit } = this.cfg;
+    return { auto: this.auto, stake: entry.positionSol, dailyLoss: risk.maxDailyLossSol, stopLossPct: exit.stopLossPct, takeProfits: exit.takeProfits.map((t) => t.gainPct), protectAfterPct: exit.protectAfterPct, maxStake: this.d.live ? this.base.stake : null, maxDailyLoss: this.d.live ? this.base.dailyLoss : null };
+  }
+  private get auto() { return !this.state.money || this.state.money.auto === true; }
+
+  /** Applique les réglages. En automatique, la mise suit le solde sans dépasser la limite de départ. */
+  private tune() {
+    const b = this.base, eq = this.equity();
+    // En argent réel, les limites choisies à l'activation ne peuvent pas être dépassées.
+    const cap = (n: number, max: number) => (this.d.live ? Math.min(n, max) : n);
+    const stake = this.auto ? Math.min(b.stake, Math.max(b.stake / 4, eq * AUTO_STAKE)) : cap(this.state.money!.stake ?? b.stake, b.stake);
+    this.cfg.entry.positionSol = stake;
+    this.cfg.risk.maxDailyLossSol = this.auto ? Math.min(b.dailyLoss, Math.max(stake, eq * AUTO_DAILY_LOSS)) : cap(this.state.money!.dailyLoss ?? b.dailyLoss, b.dailyLoss);
+    const x = this.auto ? {} : this.state.money!;
+    this.cfg.exit.stopLossPct = x.stopLossPct ?? b.stopLossPct;
+    this.cfg.exit.protectAfterPct = x.protectAfterPct ?? b.protectAfterPct;
+    this.cfg.exit.takeProfits = b.takeProfits.map((t, i) => ({ sellPct: t.sellPct, gainPct: x.takeProfits?.[i] ?? t.gainPct }));
+  }
 
   /** Un dépôt ou un retrait n'est ni un gain ni une perte. */
   private deposit(n: number) {
     this.rollDay();
     this.state.cashSol += n; this.state.startingSol += n; this.state.day.startEquity += n;
+    this.tune();
     this.d.save(this.state);
   }
 
@@ -102,16 +127,32 @@ export class Engine {
     this.d.log(`${n > 0 ? "Fonds ajoutés" : "Fonds retirés"} : ${this.sum(Math.abs(n))}, argent fictif`);
   }
 
-  /** Simulation : mise par trade et perte du jour qui bloque les achats. */
-  setMoney(stake: number, dailyLoss: number) {
-    if (this.d.live) throw new Error("En argent réel, ces limites se règlent à l'activation.");
-    if (!(stake > 0) || !(dailyLoss > 0) || stake > MAX_FUNDS || dailyLoss > MAX_FUNDS) throw new Error("La mise et la perte du jour doivent être plus grandes que 0.");
+  /** Rend la main au bot pour la mise, le stop loss et les take profit. */
+  setAuto() {
     this.rollDay();
-    this.state.money = { stake, dailyLoss };
-    this.useMoney(this.state.money);
-    if (this.state.day.startEquity - this.equity() < dailyLoss) this.state.day.halted = false;
+    this.state.money = { auto: true };
+    this.tune(); this.unblock();
+    const m = this.settings();
+    this.d.log(`Réglage automatique : mise ${this.sum(m.stake)}, stop loss −${m.stopLossPct} %, take profit ${m.takeProfits.map((t) => `+${t} %`).join(", ")}.`);
+  }
+
+  /** Réglages choisis à la main. Ils valent aussi pour les trades déjà ouverts. */
+  setMoney(m: { stake: number; dailyLoss: number; stopLossPct: number; takeProfits: number[]; protectAfterPct: number }) {
+    const b = this.base, unit = this.d.unit ?? "SOL";
+    if (!(m.stake > 0) || !(m.dailyLoss > 0) || m.stake > MAX_FUNDS || m.dailyLoss > MAX_FUNDS) throw new Error("La mise et la perte du jour doivent être plus grandes que 0.");
+    if (this.d.live && m.stake > b.stake) throw new Error(`La mise maximum choisie à l'activation est de ${b.stake} ${unit}. Pour monter plus haut, reviens en simulation, efface la clé et réactive.`);
+    if (this.d.live && m.dailyLoss > b.dailyLoss) throw new Error(`La perte du jour maximum choisie à l'activation est de ${b.dailyLoss} ${unit}. Pour monter plus haut, reviens en simulation, efface la clé et réactive.`);
+    if (!(m.stopLossPct >= 5 && m.stopLossPct <= 90)) throw new Error("Le stop loss doit être entre 5 et 90 %.");
+    if (m.takeProfits.length !== b.takeProfits.length || m.takeProfits.some((t, i) => !(t > 0 && t <= 10_000) || (i > 0 && t <= m.takeProfits[i - 1]!))) throw new Error("Chaque take profit doit être plus grand que le précédent, par exemple 50, 100, 300.");
+    if (!(m.protectAfterPct >= 0 && m.protectAfterPct <= 1000)) throw new Error("La protection doit être entre 0 et 1000 %. Mets 0 pour l'enlever.");
+    this.rollDay();
+    this.state.money = { ...m, auto: false };
+    this.tune(); this.unblock();
+    this.d.log(`Réglages changés : mise ${this.sum(m.stake)}, stop loss −${m.stopLossPct} %, take profit ${m.takeProfits.map((t) => `+${t} %`).join(", ")}.`);
+  }
+  private unblock() {
+    if (this.state.day.startEquity - this.equity() < this.cfg.risk.maxDailyLossSol) this.state.day.halted = false;
     this.d.save(this.state);
-    this.d.log(`Mise par trade : ${this.sum(stake)}. Achats bloqués après ${this.sum(dailyLoss)} de perte dans la journée.`);
   }
 
   /** Argent réel : compte un dépôt fait pendant que le bot tourne. Renvoie l'écart trouvé. */
@@ -120,10 +161,14 @@ export class Engine {
     if (!live) throw new Error("Seulement en argent réel.");
     const busy = () => this.entering.size + this.buying.size + this.selling.size + this.closing.size + Object.keys(this.state.positions).length + Object.keys(this.state.pendingBuys ?? {}).length > 0;
     const wait = new Error("Le bot a un trade en cours. Ton dépôt sera compté quand ce trade sera fini : réessaie à ce moment-là.");
-    if (busy()) throw wait;
+    // Juste après un trade, le réseau peut encore donner l'ancien solde.
+    if (busy() || this.d.now() - this.movedAt < 60_000) throw wait;
     const before = this.state.cashSol, delta = (await live.solBalance()) - before;
     if (busy() || this.state.cashSol !== before) throw wait;
-    if (Math.abs(delta) > 1e-6) { this.deposit(delta); this.d.log(`Solde du wallet mis à jour : ${this.signed(delta)}`); }
+    if (Math.abs(delta) > 1e-6) {
+      this.deposit(delta);
+      this.d.notify(`${this.tag} ${delta > 0 ? "Dépôt reçu" : "Retrait vu"} : ${this.sum(Math.abs(delta))}. Mise par trade : ${this.sum(this.cfg.entry.positionSol)}, stop loss −${this.cfg.exit.stopLossPct} %.`);
+    }
     return delta;
   }
 
@@ -222,6 +267,7 @@ export class Engine {
 
   private open(mint: string, b: PendingBuy, raw: bigint, costSol: number, valueSol: number) {
     this.state.cashSol -= costSol;
+    this.movedAt = this.d.now();
     this.state.positions[mint] = {
       mint, symbol: b.name, openedAt: this.d.now(), costSol,
       initialRaw: String(raw), remainingRaw: String(raw), realizedSol: 0, takeProfitsHit: 0,
@@ -374,6 +420,7 @@ export class Engine {
       p.noRouteSince = null;
       this.failures.delete(mint);
       const gain = gainPct(p);
+      p.peakPct = Math.max(p.peakPct ?? 0, gain);
 
       const live = this.d.live;
       if (live && (this.sellFailures.get(mint)?.retryAt ?? 0) > this.d.now()) return;
@@ -409,6 +456,7 @@ export class Engine {
   private exitReason(p: Position, gain: number): string | null {
     const x = this.cfg.exit;
     if (gain <= -x.stopLossPct) return "stop-loss";
+    if (x.protectAfterPct > 0 && (p.peakPct ?? 0) >= x.protectAfterPct && gain <= 0) return "protection : revenu au prix d'achat";
     if (p.sellers.length >= x.walletsSellingToExit) return `${p.sellers.map((w) => this.labels.get(w) ?? w).join(", ")} a vendu`;
     if (this.d.now() - p.openedAt >= x.maxHoldMinutes * MIN) return "durée maximale";
     return null;
@@ -437,6 +485,7 @@ export class Engine {
   private settle(p: Position, amount: bigint, proceeds: number, why: string) {
     const before = BigInt(p.remainingRaw), left = before - amount;
     this.state.cashSol += proceeds;
+    this.movedAt = this.d.now();
     p.realizedSol += proceeds;
     p.remainingRaw = String(left);
     p.valueSol = left === 0n ? 0 : p.valueSol * (Number(left) / Number(before));
@@ -457,6 +506,8 @@ export class Engine {
   private rollDay() {
     const date = dayOf(this.d.now());
     if (this.state.day.date !== date) this.state.day = { date, startEquity: this.equity(), halted: false, narratives: 0 };
+    else return;
+    this.tune();
   }
 
   private prune() {

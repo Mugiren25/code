@@ -69,7 +69,7 @@ export class Board {
       equity: engine.equity(), cash: s.cashSol, startingSol: s.startingSol, today: engine.equity() - s.day.startEquity,
       wallets: cfg.wallets.length, minWallets: cfg.entry.minWallets, windowMinutes: cfg.entry.windowMinutes, maxPositions: cfg.entry.maxPositions,
       rules: {
-        positionSol: cfg.entry.positionSol, stopLossPct: cfg.exit.stopLossPct, takeProfits: cfg.exit.takeProfits, maxHoldMinutes: cfg.exit.maxHoldMinutes, safety: cfg.safety,
+        ...engine.settings(), positionSol: cfg.entry.positionSol, stopLossPct: cfg.exit.stopLossPct, takeProfits: cfg.exit.takeProfits, maxHoldMinutes: cfg.exit.maxHoldMinutes, safety: cfg.safety,
         maxDailyLossSol: cfg.risk.maxDailyLossSol, narrativeOn, narratives: s.day.narratives, narrativeMax: cfg.narrative.maxPerDay,
       },
       walletList: cfg.wallets.map((w) => ({ label: w.label, ...(this.seen.get(w.address) ?? { at: 0, buys: 0, sells: 0 }) })),
@@ -92,11 +92,11 @@ export class Board {
   }
 }
 
-/** Demandes du panneau « Argent du bot », en simulation. */
+/** Demandes du panneau « Argent du bot ». */
 export function setFunds(engine: Engine, body: string) {
-  const n = z.coerce.number(), q = z.union([z.strictObject({ add: n }), z.strictObject({ stake: n, dailyLoss: n })]).safeParse(JSON.parse(body));
+  const n = z.coerce.number(), q = z.union([z.strictObject({ add: n }), z.strictObject({ auto: z.literal(true) }), z.strictObject({ stake: n, dailyLoss: n, stopLossPct: n, takeProfits: z.array(n), protectAfterPct: n })]).safeParse(JSON.parse(body));
   if (!q.success) throw new Error("Entre un nombre, par exemple 1 ou 0.5.");
-  if ("add" in q.data) engine.addFunds(q.data.add); else engine.setMoney(q.data.stake, q.data.dailyLoss);
+  if ("add" in q.data) engine.addFunds(q.data.add); else if ("auto" in q.data) engine.setAuto(); else engine.setMoney(q.data);
   return {};
 }
 

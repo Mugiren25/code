@@ -68,7 +68,7 @@ test("tableau de bord : demandes d'argent mal formées refusées", () => {
   const cfg = ConfigSchema.parse({ wallets: ["A", "B"].map((c) => ({ address: c.repeat(40), label: c })) });
   const engine = new Engine(cfg, newState(10, Date.now()), { save() {}, log() {}, now: Date.now } as never);
   setFunds(engine, '{"add":2.5}'); assert.equal(engine.state.cashSol, 12.5);
-  setFunds(engine, '{"stake":"0.4","dailyLoss":"1"}'); assert.equal(cfg.entry.positionSol, 0.4);
+  setFunds(engine, '{"stake":"0.4","dailyLoss":"1","stopLossPct":"25","takeProfits":["50","100","300"],"protectAfterPct":"0"}'); assert.equal(cfg.entry.positionSol, 0.4);
   for (const bad of ["{}", '{"add":"abc"}', '{"add":""}', '{"add":null}', '{"stake":1}', '{"add":1,"stake":2}']) assert.throws(() => setFunds(engine, bad));
   assert.equal(engine.state.cashSol, 12.5);
 });

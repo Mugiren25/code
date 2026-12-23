@@ -156,11 +156,18 @@ const flag = z.string().optional();
 const Holder = z.object({ address: z.string(), percent: z.coerce.number(), is_contract: z.coerce.number().optional(), is_locked: z.coerce.number().optional() });
 const Security = z.object({
   is_open_source: flag, is_honeypot: flag, buy_tax: flag, sell_tax: flag, cannot_sell_all: flag, cannot_buy: flag, is_mintable: flag, transfer_pausable: flag, is_blacklisted: flag,
+  is_proxy: flag, owner_address: flag, trust_list: flag, honeypot_with_same_creator: flag, holder_count: flag, creator_percent: flag, creator_address: flag, selfdestruct: flag,
   hidden_owner: flag, can_take_back_ownership: flag, owner_change_balance: flag, slippage_modifiable: flag, holders: z.array(Holder).optional(),
 });
 export type Security = z.infer<typeof Security>;
 export const MAX_TAX_PCT = 5;
-const DEAD = /^0x0{36}(0{4}|dead)$/i;
+export const DEAD = /^0x0{36}(0{4}|dead)$/i;
+
+/** Part de l'offre, en %, tenue par de vrais wallets. */
+export function holding(s: Security) {
+  const held = (s.holders ?? []).filter((h) => !h.is_contract && !h.is_locked && !DEAD.test(h.address)).map((h) => h.percent * 100).sort((a, b) => b - a);
+  return { biggest: held[0] ?? 0, top10: held.slice(0, 10).reduce((a, b) => a + b, 0) };
+}
 
 /** Rend les raisons de refus. Ce qui n'est pas connu est refusé. */
 export function judgeToken(s: Security, liquidityUsd: number | null, cfg: Config["safety"]): string[] {
@@ -178,11 +185,10 @@ export function judgeToken(s: Security, liquidityUsd: number | null, cfg: Config
   if (Number.isNaN(buy) || Number.isNaN(sell)) out.push("taxe inconnue");
   else if (Math.max(buy, sell) > MAX_TAX_PCT) out.push(`taxe trop forte (${Math.max(buy, sell).toFixed(0)}%)`);
   // Les contrats sont surtout les pools, les verrous et les ponts ; les wallets, eux, peuvent tout vendre d'un coup.
-  const held = (s.holders ?? []).filter((h) => !h.is_contract && !h.is_locked && !DEAD.test(h.address)).map((h) => h.percent * 100).sort((a, b) => b - a);
+  const { biggest, top10 } = holding(s);
   if (!s.holders?.length) out.push("répartition de l'offre inconnue");
   else {
-    const top10 = held.slice(0, 10).reduce((a, b) => a + b, 0);
-    if ((held[0] ?? 0) > cfg.maxSingleHolderPct) out.push(`un wallet détient ${held[0]!.toFixed(1)}% de l'offre`);
+    if (biggest > cfg.maxSingleHolderPct) out.push(`un wallet détient ${biggest.toFixed(1)}% de l'offre`);
     if (top10 > cfg.maxTop10Pct) out.push(`les 10 premiers détiennent ${top10.toFixed(1)}% de l'offre`);
   }
   return out;
@@ -231,13 +237,19 @@ export class EvmMarket {
     const p = await this.pool(token), usd = (Number(raw) / RAW) * p.price * (1 - p.tax.sell);
     return (usd * impact(p.side, usd) * (1 - POOL_FEE)) / (await this.ethUsd());
   }
-  async check(token: string, pairs: Pair[], cfg: Config["safety"]): Promise<string[]> {
+  /** Contrôle du contrat par GoPlus. null = token inconnu chez eux. */
+  async security(token: string): Promise<Security | null> {
     const raw = z.object({ result: z.record(z.string(), z.unknown()).nullable().optional() }).parse(
       await fetchJson("GoPlus", `https://api.gopluslabs.io/api/v1/token_security/${this.chain.chainId}?contract_addresses=${token}`, {}, { limiter: securityLimiter }));
     const found = raw.result?.[token.toLowerCase()];
-    if (!found) return ["sécurité impossible à vérifier"];
+    if (!found) return null;
     const s = Security.parse(found);
     this.taxes.set(token, { buy: Number(s.buy_tax) || 0, sell: Number(s.sell_tax) || 0 });
+    return s;
+  }
+  async check(token: string, pairs: Pair[], cfg: Config["safety"]): Promise<string[]> {
+    const s = await this.security(token);
+    if (!s) return ["sécurité impossible à vérifier"];
     return judgeToken(s, pairs[0]?.liquidityUsd ?? null, cfg);
   }
 }

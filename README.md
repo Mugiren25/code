@@ -33,7 +33,13 @@ Quand le bot tourne, ouvre http://127.0.0.1:4173 (4174 en mode réel). La page n
 ## Ethereum et Robinhood (simulation seulement)
 En haut de la page, choisis le réseau, colle les adresses `0x` à étudier, enregistre, puis clique sur « Activer les trades auto ». Tant que ce bouton n'est pas activé, le bot observe sans trader. Chaque réseau a son argent fictif, sa liste et ses trades (`data/ethereum`, `data/robinhood`). La sécurité des tokens vient de GoPlus : un token inconnu de GoPlus est refusé. Les prix d'achat et de vente sont estimés à partir de DexScreener. Aucune transaction réelle n'existe sur ces réseaux.
 
-Le panneau « Argent du bot » sert à ajouter ou retirer de l'argent fictif, et à choisir la mise et la perte maximum du jour. Ces réglages remplacent ceux de `config.json`. En mode réel, il donne l'adresse du wallet du bot et compte les dépôts.
+La case « Vérifier un token » marche aussi sur ces réseaux (CoinGecko, GoPlus, DexScreener), avec un historique par réseau (`data/<réseau>/ca.json`).
+
+## Argent, stop loss et take profit
+Par défaut, le bot règle seul la mise (10 % du solde) et la perte maximum du jour (15 % du solde), sans dépasser `config.json` ou les limites de l'activation réelle. Le stop loss et les take profit viennent de `config.json`. Sur la page, décoche « Le bot règle tout seul » pour tout choisir. La protection (`exit.protectAfterPct`) vend un trade qui a bien monté s'il revient au prix d'achat. Rien de tout ça n'empêche une perte. En mode réel, les dépôts et retraits sont détectés seuls quand aucun trade n'est ouvert.
+
+## Passage automatique en argent réel (Solana)
+Dans « Passer en argent réel », coche « Passer tout seul ». Le bot bascule quand la simulation a 14 jours, 100 trades terminés et un résultat gagnant, même sans ses 3 meilleurs trades, et que le wallet est approvisionné. Il prévient 2 minutes avant. Revenir en simulation annule l'automatisme. Il faut le lanceur Windows, et les simulations Ethereum et Robinhood s'arrêtent pendant le mode réel.
 
 ## Mode réel (désactivé par défaut)
 Le guide pas à pas est dans `TUTORIEL-MODE-REEL.html`. En bref : `npm run setup-real` demande la clé privée d'un wallet réservé au bot, puis `npm run start-real` démarre avec de l'argent réel. `npm start` reste toujours en simulation. Clé, limites et historique sont dans `data-live/`, séparés de la simulation. Prévu pour Windows, pas pour l'installateur serveur.

@@ -52,7 +52,7 @@ export function fillGaps(list: Candle[], at: number, span = SPAN): Candle[] {
 }
 
 /** Partagé : la limite de GeckoTerminal vaut pour tous les réseaux ensemble. */
-const pastLimiter = new RateLimiter(6500);
+export const pastLimiter = new RateLimiter(6500);
 /** Les adresses 0x s'écrivent avec ou sans majuscules ; celles de Solana, elles, y sont sensibles. */
 const same = (a: string, b: string) => a === b || (a.startsWith("0x") && a.toLowerCase() === b.toLowerCase());
 

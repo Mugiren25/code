@@ -176,13 +176,35 @@ test("argent fictif : ajouter ou retirer n'est ni un gain ni une perte", async (
   for (const bad of [0, NaN, Infinity, 1e9]) assert.throws(() => e.addFunds(bad), /montant/);
 });
 
+const M1 = (stake: number, dailyLoss: number, more: object = {}) => ({ stake, dailyLoss, stopLossPct: 30, takeProfits: [50, 100, 300], protectAfterPct: 25, ...more });
 test("argent fictif : la mise et la perte du jour choisies servent et sont gardées", async () => {
   const { w, e, open, cfg } = setup();
-  e.setMoney(1, 0.2); await open(); near(e.state.positions[M]!.costSol, 1);
+  e.setMoney(M1(1, 0.2)); await open(); near(e.state.positions[M]!.costSol, 1);
   w.price = 0.75; await e.tick(); assert.equal(e.state.day.halted, true);
-  e.setMoney(1, 0.1); assert.equal(e.state.day.halted, true);
-  e.setMoney(1, 3); assert.equal(e.state.day.halted, false);
-  assert.throws(() => e.setMoney(0, 1), /plus grandes/); assert.throws(() => e.setMoney(1, NaN), /plus grandes/);
+  e.setMoney(M1(1, 0.1)); assert.equal(e.state.day.halted, true);
+  e.setMoney(M1(1, 3)); assert.equal(e.state.day.halted, false);
+  assert.throws(() => e.setMoney(M1(0, 1)), /plus grandes/); assert.throws(() => e.setMoney(M1(1, NaN)), /plus grandes/);
   const again = ConfigSchema.parse({ wallets: cfg.wallets }); new Engine(again, e.state, {} as never);
   assert.deepEqual([again.entry.positionSol, again.risk.maxDailyLossSol], [1, 3]);
+});
+
+test("réglage automatique : la mise suit le solde, sans dépasser la limite", () => {
+  const { e, cfg } = setup(), see = () => [cfg.entry.positionSol, cfg.risk.maxDailyLossSol].map((n) => +n.toFixed(4));
+  assert.deepEqual(see(), [0.2, 0.5]);
+  e.addFunds(-9); assert.deepEqual(see(), [0.1, 0.15]);
+  e.addFunds(-0.9); assert.deepEqual(see(), [0.05, 0.05]);
+  e.addFunds(50); assert.deepEqual(see(), [0.2, 0.5]);
+  e.setMoney(M1(1, 2, { stopLossPct: 20, takeProfits: [40, 80, 200] }));
+  e.addFunds(5); assert.deepEqual([see(), cfg.exit.stopLossPct, cfg.exit.takeProfits.map((t) => t.gainPct)], [[1, 2], 20, [40, 80, 200]], "un choix à la main n'est pas écrasé");
+  e.setAuto(); assert.deepEqual([see(), cfg.exit.stopLossPct, cfg.exit.takeProfits[0]!.gainPct], [[0.2, 0.5], 30, 50]);
+  for (const bad of [{ stopLossPct: 0 }, { stopLossPct: 100 }, { takeProfits: [50, 40, 300] }, { takeProfits: [50] }, { takeProfits: [NaN, 1, 2] }, { protectAfterPct: -1 }]) assert.throws(() => e.setMoney(M1(1, 1, bad)));
+});
+
+test("protection : un trade qui a bien monté est vendu s'il revient au prix d'achat", async () => {
+  const run = async (top: number, protect: number) => {
+    const x = setup(); x.e.setMoney(M1(0.2, 1, { protectAfterPct: protect })); await x.open();
+    x.w.price = top; await x.e.tick(); x.w.price = 0.99; await x.e.tick();
+    return x.w.journal.find((j) => j.type === "close")?.why as string | undefined;
+  };
+  assert.match((await run(1.3, 25))!, /protection/); assert.equal(await run(1.2, 25), undefined); assert.equal(await run(1.3, 0), undefined);
 });

@@ -36,10 +36,10 @@ export interface Facts {
 
 const CA = /(?<![0-9A-Za-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![0-9A-Za-z])/;
 export const findCa = (text: string): string | null => CA.exec(text)?.[0] ?? null;
-const fr = (n: number, digits = 0) => n.toLocaleString("fr-FR", { maximumFractionDigits: digits }).replace(/\s/g, " ");
-const clean = (s: string, max = 40) => s.replace(/\s+/g, " ").trim().slice(0, max);
+export const fr = (n: number, digits = 0) => n.toLocaleString("fr-FR", { maximumFractionDigits: digits }).replace(/\s/g, " ");
+export const clean = (s: string, max = 40) => s.replace(/\s+/g, " ").trim().slice(0, max);
 
-function age(minutes: number) {
+export function age(minutes: number) {
   if (minutes < 60) return `${Math.max(0, Math.round(minutes))} min`;
   return minutes < 2880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} jours`;
 }
@@ -47,16 +47,32 @@ function age(minutes: number) {
 /** En dessous, un winrate est surtout du hasard. */
 const MIN_RESULTS = 30;
 /** Bilan du bot sur tous ses trades. Ce n'est pas une prévision pour un token. */
-export function record(pnls: number[]): string[] {
+export function record(pnls: number[], unit = "SOL"): string[] {
   const n = pnls.length;
   if (n < MIN_RESULTS) return [`Pas encore de winrate : le bot a terminé ${n} trade(s), il en faut au moins ${MIN_RESULTS}.`];
   const wins = pnls.filter((p) => p > 0), losses = pnls.filter((p) => p <= 0);
   const mean = (l: number[]) => (l.length ? Math.abs(l.reduce((a, b) => a + b, 0) / l.length) : 0), win = mean(wins), loss = mean(losses);
   return [
     `Winrate du bot : ${fr((wins.length / n) * 100)} % sur ${n} trades terminés.`,
-    ...(win && loss ? [`Gain moyen ${fr(win, 4)} SOL, perte moyenne ${fr(loss, 4)} SOL : il faut gagner plus de ${fr((loss / (win + loss)) * 100)} % des trades pour ne pas perdre.`] : []),
+    ...(win && loss ? [`Gain moyen ${fr(win, unit === "SOL" ? 4 : 6)} ${unit}, perte moyenne ${fr(loss, unit === "SOL" ? 4 : 6)} ${unit} : il faut gagner plus de ${fr((loss / (win + loss)) * 100)} % des trades pour ne pas perdre.`] : []),
     "C'est le bilan de tous ses trades, pas les chances de gagner sur ce token.",
   ];
+}
+
+/** Ce qu'une mise peut perdre. Jamais « faible » : même un memecoin connu peut perdre presque tout. */
+export function lossRisk(level: 1 | 2 | 3, lossPct: Facts["lossPct"], stake: number, unit: string, stopLossPct: number): Report["risk"] {
+  const d = unit === "SOL" ? 0 : 2, m = `${fr(stake, 1 + d)} ${unit}`;
+  return {
+    level, title: `Risque de perte ${["", "MODÉRÉ", "ÉLEVÉ", "TRÈS ÉLEVÉ"][level]}`,
+    lines: [
+      lossPct === "no-route" ? "Tu ne pourrais pas revendre en ce moment : toute la mise serait bloquée."
+        : lossPct === null ? "Coût d'une revente immédiate : non testé."
+        : lossPct < 0.1 ? `Pour ${m} misé, revendre tout de suite ne coûte presque rien.`
+        : `Pour ${m} misé, revendre tout de suite coûte environ ${fr(Math.max(0, stake * lossPct) / 100, 4 + d)} ${unit}.`,
+      `Avec un stop à −${fr(stopLossPct)} %, la perte visée est d'environ ${fr((stake * stopLossPct) / 100, 3 + d)} ${unit}, mais elle peut être bien plus grande si le prix chute d'un coup.`,
+      `Au pire, tu perds toute la mise : ${m}.`,
+    ],
+  };
 }
 
 const STAKE = 0.1;
@@ -127,20 +143,9 @@ export function judge(t: TokenInfo, f: Facts, cfg: Config["safety"], stopLossPct
     ...(t.launchpad ? [{ label: "Lancé sur", value: clean(t.launchpad, 20) }] : []),
   ];
   const unknown = !f.others || !f.mint || f.lossPct === null;
-  // Jamais « faible » : même un memecoin connu peut perdre presque tout.
   const risk = danger >= 2 || (danger && !verified) || f.lossPct === "no-route" ? 3 : danger || unknown || !verified || warns >= 4 ? 2 : 1;
   return {
-    risk: {
-      level: risk, title: `Risque de perte ${["", "MODÉRÉ", "ÉLEVÉ", "TRÈS ÉLEVÉ"][risk]}`,
-      lines: [
-        f.lossPct === "no-route" ? "Tu ne pourrais pas revendre en ce moment : toute la mise serait bloquée."
-          : f.lossPct === null ? "Coût d'une revente immédiate : non testé."
-          : f.lossPct < 0.1 ? `Pour ${fr(STAKE, 1)} SOL misé, revendre tout de suite ne coûte presque rien.`
-          : `Pour ${fr(STAKE, 1)} SOL misé, revendre tout de suite coûte environ ${fr(Math.max(0, STAKE * f.lossPct) / 100, 4)} SOL.`,
-        `Avec un stop à −${fr(stopLossPct)} %, la perte visée est d'environ ${fr((STAKE * stopLossPct) / 100, 3)} SOL, mais elle peut être bien plus grande si le prix chute d'un coup.`,
-        `Au pire, tu perds toute la mise : ${fr(STAKE, 1)} SOL.`,
-      ],
-    },
+    risk: lossRisk(risk, f.lossPct, STAKE, "SOL", stopLossPct),
     record: record(f.results), details,
     mint: t.id, name: clean(t.name), symbol, mcap: t.mcap ?? null, creator: t.dev ?? null, verified, danger, points,
     title: `${verified ? "VÉRIFIÉ" : "PAS VÉRIFIÉ"}${danger ? (verified ? ", mais attention" : ", risqué") : ""}`,
@@ -182,6 +187,7 @@ export function createScanner(d: ScanDeps) {
   };
   return async (text: string): Promise<Report> => {
     const ca = findCa(text);
+    if (!ca && /0x[0-9a-fA-F]{40}/.test(text)) throw new Error("C'est une adresse Ethereum ou Robinhood. Choisis ce réseau en haut de la page de simulation, puis colle-la là-bas.");
     if (!ca) throw new Error("Je ne vois pas d'adresse de token Solana. Copie la CA en entier.");
     if (busy) throw new Error("Je vérifie déjà un token. Réessaie dans quelques secondes.");
     busy = true;

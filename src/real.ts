@@ -1,5 +1,5 @@
 /** Dossier, limites et clé du mode réel. Rien ici n'est utilisé en simulation. */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { summarize, type Entry } from "./report.ts";
@@ -22,7 +22,13 @@ export type Limits = z.infer<typeof LimitsSchema>;
 const keyPath = (dir: string) => join(dir, "wallet.key");
 const limitsPath = (dir: string) => join(dir, "limits.json");
 
-export function saveReal(secret: string, limits: Limits, dir = REAL_DIR) {
+const autoPath = (dir: string) => join(dir, "auto.json");
+/** Vrai si le bot doit passer seul en argent réel quand la simulation est prête. */
+export const isAuto = (dir = REAL_DIR) => existsSync(autoPath(dir));
+export const stopAuto = (dir = REAL_DIR) => rmSync(autoPath(dir), { force: true });
+
+export function saveReal(secret: string, limits: Limits, dir = REAL_DIR, auto = false) {
+  if (auto) writeFileSync(autoPath(dir), JSON.stringify({ at: Date.now() })); else stopAuto(dir); // avant la clé : jamais de clé sans son attente
   writeFileSync(limitsPath(dir), JSON.stringify(limits, null, 2));
   writeFileSync(keyPath(dir), secret.trim(), { mode: 0o600 });
 }

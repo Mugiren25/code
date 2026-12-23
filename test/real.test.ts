@@ -191,9 +191,10 @@ test("moteur réel : un dépôt est compté sans devenir un gain, jamais pendant
   x.w.sol = 1.5; assert.ok(Math.abs(await x.e.findDeposit() - 0.5) < 1e-9);
   assert.deepEqual([x.e.state.cashSol, x.e.state.startingSol, x.e.state.day.startEquity], [1.5, 1.5, 1.5]);
   assert.equal(await x.e.findDeposit(), 0);
-  assert.throws(() => x.e.addFunds(1), /envoie des SOL/); assert.throws(() => x.e.setMoney(5, 5), /activation/);
+  assert.throws(() => x.e.addFunds(1), /envoie des SOL/); const set = (stake: number, dailyLoss = 0.1) => x.e.setMoney({ stake, dailyLoss, stopLossPct: 20, takeProfits: [50, 100, 300], protectAfterPct: 25 });
+  assert.throws(() => set(5), /activation/); assert.throws(() => set(0.05, 5), /activation/); set(0.05); assert.equal(x.e.settings().stake, 0.05); x.e.setAuto();
   await x.open(); await assert.rejects(x.e.findDeposit(), /trade en cours/);
   const state = newState(1, Date.UTC(2026, 0, 1, 12)); state.money = { stake: 50, dailyLoss: 50 };
   const y = live({}, state); await y.open();
-  assert.ok(y.e.state.positions[M]!.costSol < 0.11, "les réglages de simulation ne touchent pas l'argent réel");
+  assert.ok(y.e.state.positions[M]!.costSol < 0.11, "jamais plus que la limite de l'activation");
 });

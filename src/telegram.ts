@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { fetchJson, sleep } from "./http.ts";
+import { findEvmCa } from "./evmscan.ts";
 import { findCa } from "./scan.ts";
 
 const Updates = z.object({ result: z.array(z.object({
@@ -19,7 +20,7 @@ export function parseCommand(msg: Message, chatId: string, startedAt: number): C
 
 /** Adresse de token envoyée dans le chat. */
 export function parseCa(msg: Message, chatId: string, startedAt: number): string | null {
-  return accepted(msg, chatId, startedAt) && !msg.text?.startsWith("/") ? findCa(msg.text ?? "") : null;
+  return accepted(msg, chatId, startedAt) && !msg.text?.startsWith("/") ? findCa(msg.text ?? "") ?? findEvmCa(msg.text ?? "") : null;
 }
 
 export class Telegram {

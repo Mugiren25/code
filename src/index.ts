@@ -4,13 +4,14 @@ import { Charts } from "./charts.ts";
 import { loadConfig, loadEnv } from "./config.ts";
 import { Engine } from "./engine.ts";
 import { CHAINS } from "./evm.ts";
+import { NotFoundError } from "./evmscan.ts";
 import { Flow } from "./flow.ts";
 import { History } from "./history.ts";
 import { sleep } from "./http.ts";
 import { LiveFeed } from "./live.ts";
 import { getPairs, Jupiter } from "./market.ts";
 import { createNarrative } from "./narrative.ts";
-import { loadReal, REAL_DIR } from "./real.ts";
+import { isAuto, loadReal, notReady, REAL_DIR, stopAuto } from "./real.ts";
 import { evaluateSafety, getSafetyFacts } from "./safety.ts";
 import { asText, createScanner } from "./scan.ts";
 import { Rpc, WalletWatcher } from "./solana.ts";
@@ -27,11 +28,15 @@ async function main() {
   const env = loadEnv(), base = loadConfig();
   // Argent réel seulement avec cette option ET une activation faite à la main (setup-real.ts).
   const real = process.argv.includes("--real") ? loadReal() : null;
-  const cfg = !real ? base : {
+  // Le passage automatique attend une bonne simulation, même si on lance le mode réel à la main.
+  const waiting = real && isAuto() ? notReady(new Board(join("data", "trades.jsonl")).history()) : [];
+  if (waiting.length) throw new Error(`Le passage automatique en argent réel attend encore : ${waiting.join(" ; ")}. Lance la simulation.`);
+  // Le moteur change sa copie quand on règle la mise ou le stop loss sur la page.
+  const cfg = structuredClone(!real ? base : {
     ...base,
     entry: { ...base.entry, positionSol: real.limits.positionSol, maxPositions: real.limits.maxPositions },
     risk: { maxDailyLossSol: real.limits.maxDailyLossSol },
-  };
+  });
   const store = new Store(real ? REAL_DIR : "data");
   const unlock = store.lock();
   process.on("exit", unlock);
@@ -43,7 +48,10 @@ async function main() {
   const trader = real ? new Trader(rpc, jupiter, real.wallet, { maxBuySol: real.limits.positionSol }) : null;
   const balance = trader ? await trader.solBalance() : cfg.startingBalanceSol;
   if (real && balance > real.limits.maxWalletSol) throw new Error(`Le wallet du bot contient ${balance.toFixed(3)} SOL, plus que la limite de ${real.limits.maxWalletSol} SOL. Retire l'excédent dans Phantom.`);
-  const state = store.load() ?? newState(balance, Date.now());
+  const saved = store.load(), state = saved ?? newState(balance, Date.now());
+  // Premier démarrage réel : on garde le stop loss et les take profit testés en simulation, pas la mise.
+  const tested = real && !saved ? new Store("data").load()?.money : undefined;
+  if (tested?.auto === false) state.money = { ...tested, stake: cfg.entry.positionSol, dailyLoss: cfg.risk.maxDailyLossSol };
   const narrative = env.anthropicKey ? createNarrative(env.anthropicKey, cfg.narrative) : null;
   const engine = new Engine(cfg, state, {
     getPairs,
@@ -61,7 +69,7 @@ async function main() {
   });
   await engine.recover();
   // Les autres réseaux n'existent qu'en simulation : la page argent réel reste celle de Solana.
-  const others = real ? [] : CHAINS.map((c) => new ChainBot(c, { base: cfg, rpcUrl: env.rpcOf(c.rpcEnv), narrative, send: (text) => void telegram?.send(text) }));
+  const others = real ? [] : CHAINS.map((c) => new ChainBot(c, { base, rpcUrl: env.rpcOf(c.rpcEnv), narrative, send: (text) => void telegram?.send(text) }));
   const chains = [{ id: "solana", name: "Solana", unit: "SOL" }, ...others.map((o) => ({ id: o.chain.id, name: o.chain.name, unit: o.chain.unit }))];
   const other = (id: string) => others.find((o) => o.chain.id === id);
   const chosen = (id: string) => { const o = other(id); if (!o) throw new Error("Réseau inconnu."); return o; };
@@ -74,6 +82,8 @@ async function main() {
     if (to === "real" && !setup?.status.active) throw new Error("Active d'abord le mode réel.");
     if (to === "simulation" && (Object.keys(state.positions).length || Object.keys(state.pendingBuys ?? {}).length)) throw new Error("Il reste des positions ouvertes. Clique sur « Tout vendre » et attends que ce soit fini.");
     if (process.env.BOT_SWITCH !== "1") throw new Error(`Ferme la fenêtre du bot, puis lance ${to === "real" ? "« 2 Demarrer en ARGENT REEL »" : "« 1 Demarrer le bot »"}.`);
+    if (to === "real" && setup?.blockers().length) throw new Error(`Il manque encore : ${setup.blockers().join(" ; ")}.`);
+    if (to === "simulation") stopAuto(); // sinon il repartirait tout de suite en réel
     log(to === "real" ? "Passage en ARGENT RÉEL demandé depuis la page" : "Retour en simulation demandé depuis la page");
     exitCode = SWITCH[to]; stopping = true;
     return {};
@@ -91,11 +101,17 @@ async function main() {
   const labels = new Map(cfg.wallets.map((w) => [w.address, w.label]));
   const history = new History(join(real ? REAL_DIR : "data", "ca.json"), log);
   const scan = createScanner({
-    jupiter, rpc, safety: cfg.safety, stopLossPct: cfg.exit.stopLossPct, results: () => screen.results(), trading: () => Object.keys(state.positions).length > 0,
+    jupiter, rpc, safety: cfg.safety, get stopLossPct() { return cfg.exit.stopLossPct; }, results: () => screen.results(), trading: () => Object.keys(state.positions).length > 0,
     buyers: (mint) => (state.signals[mint] ?? []).map((s) => labels.get(s.wallet) ?? s.wallet.slice(0, 4)),
   });
   const check = async (text: string) => { const r = await scan(text); history.add(r); return r; };
-  void telegram?.listen(onCommand, async (ca) => telegram.send(await check(ca).then(asText, (e) => (e as Error).message)), () => stopping);
+  /** Une adresse 0x ne dit pas son réseau : on essaie chacun. */
+  const checkAny = async (ca: string) => {
+    if (!ca.startsWith("0x")) return check(ca);
+    for (const o of others) try { return await o.check(ca); } catch (e) { if (!(e instanceof NotFoundError)) throw e; }
+    throw new Error(others.length ? "Aucun token trouvé à cette adresse sur Ethereum ni sur Robinhood." : "Les tokens Ethereum et Robinhood se vérifient seulement quand le bot est en simulation.");
+  };
+  void telegram?.listen(onCommand, async (ca) => telegram.send(await checkAny(ca).then(asText, (e) => (e as Error).message)), () => stopping);
   notify(`${engine.status()}\n${cfg.wallets.length} wallets suivis. ${real ? `ARGENT RÉEL, wallet ${real.wallet.address}` : "Aucun argent réel n'est engagé."}`);
 
   const loop = async (name: string, seconds: number, run: () => Promise<void>) => {
@@ -127,9 +143,11 @@ async function main() {
       const found = await engine.findDeposit(), max = real.limits.maxWalletSol;
       return { found, warning: engine.state.cashSol > max ? `Attention : ce wallet dépasse la limite de ${max} SOL. Au prochain démarrage, le bot refusera de se lancer tant que l'excédent n'est pas retiré.` : null };
     } } : {}),
-    check: async (text) => { const r = await check(text); flow.start(r.mint, r.name, r.creator); return r; },
+    check: async (text, id) => {
+      if (id !== "solana") return chosen(id).check(text);
+      const r = await check(text); flow.start(r.mint, r.name, r.creator); return r; },
     ...(setup ? {
-      "real-look": (secret: string) => setup.look(secret), "real-on": (form: string) => setup.activate(form), "real-off": () => setup.remove(),
+      "real-look": (secret: string) => setup.look(secret), "real-on": (form: string) => setup.activate(form), "real-off": () => setup.remove(), "auto-off": () => setup.stopAuto(),
       "go-real": () => changeMode("real"),
     } : { "go-simulation": () => changeMode("simulation") }),
   });
@@ -158,6 +176,14 @@ async function main() {
     loop("Prix des charts", 5, () => charts.prices(drawn())),
     loop("Historique des charts", 2, () => charts.history(drawn())),
     loop("Transactions en direct", 5, () => flow.tick()),
+    ...(real ? [loop("Dépôts", 30, async () => { await engine.findDeposit().catch(() => {}); })] : []), // un trade en cours : on regarde plus tard
+    ...(setup ? [loop("Passage automatique en argent réel", 15, async () => {
+      const before = setup.status.switchAt, due = await setup.due(Date.now());
+      if (!before && setup.status.switchAt) notify("La simulation est bonne. Passage en ARGENT RÉEL dans 2 minutes. Pour l'empêcher, clique sur « Annuler » sur la page Solana.");
+      if (!due) return;
+      try { await changeMode("real"); notify("Le bot passe en ARGENT RÉEL sur Solana."); }
+      catch (e) { setup.status.autoProblem = (e as Error).message; }
+    })] : []),
     loop("Arrêt d'urgence", 1, async () => {
       if (store.takeStopFile()) await onCommand("panic");
     }),
