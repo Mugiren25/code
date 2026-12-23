@@ -1,0 +1,120 @@
+import { z } from "zod";
+import { fetchJson, RateLimiter } from "./http.ts";
+import type { State, WalletTrade } from "./types.ts";
+
+export const WSOL = "So11111111111111111111111111111111111111112";
+const STABLES = new Set(["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"]);
+/** En dessous, le mouvement vient des frais ou du loyer de compte, pas d'un trade. */
+const MIN_SOL = 0.005;
+const MIN_USD = 1;
+
+const TokenBalance = z.object({
+  accountIndex: z.number(), mint: z.string(), owner: z.string().optional(),
+  uiTokenAmount: z.object({ amount: z.string(), decimals: z.number() }),
+});
+export const TxSchema = z.object({
+  blockTime: z.number().nullable().optional(),
+  meta: z.object({
+    err: z.unknown(), fee: z.number(),
+    preBalances: z.array(z.number()), postBalances: z.array(z.number()),
+    preTokenBalances: z.array(TokenBalance).nullable().optional(),
+    postTokenBalances: z.array(TokenBalance).nullable().optional(),
+  }),
+  transaction: z.object({
+    signatures: z.array(z.string()).min(1),
+    message: z.object({ accountKeys: z.array(z.object({ pubkey: z.string() })) }),
+  }),
+});
+export type Tx = z.infer<typeof TxSchema>;
+
+/** Compare les soldes avant/après : marche quel que soit le DEX. */
+export function parseTrades(tx: Tx, wallet: string): WalletTrade[] {
+  if (tx.meta.err) return [];
+  const before = new Map<string, bigint>(), after = new Map<string, bigint>(), decimals = new Map<string, number>();
+  for (const [list, into] of [[tx.meta.preTokenBalances, before], [tx.meta.postTokenBalances, after]] as const) {
+    for (const b of list ?? []) {
+      if (b.owner !== wallet) continue;
+      into.set(b.mint, (into.get(b.mint) ?? 0n) + BigInt(b.uiTokenAmount.amount));
+      decimals.set(b.mint, b.uiTokenAmount.decimals);
+    }
+  }
+  const delta = (m: string) => (after.get(m) ?? 0n) - (before.get(m) ?? 0n);
+  const ui = (m: string) => Number(delta(m)) / 10 ** (decimals.get(m) ?? 0);
+
+  const i = tx.transaction.message.accountKeys.findIndex((k) => k.pubkey === wallet);
+  let lamports = i < 0 ? 0 : tx.meta.postBalances[i]! - tx.meta.preBalances[i]!;
+  if (i === 0) lamports += tx.meta.fee;
+  const sol = lamports / 1e9 + ui(WSOL);
+  const usd = [...STABLES].reduce((s, m) => s + ui(m), 0);
+  const paid = sol < -MIN_SOL || usd < -MIN_USD;
+  const received = sol > MIN_SOL || usd > MIN_USD;
+
+  const mints = [...decimals.keys()].filter((m) => m !== WSOL && !STABLES.has(m) && delta(m) !== 0n);
+  const swapped = mints.some((m) => delta(m) > 0n) && mints.some((m) => delta(m) < 0n);
+  const base = { wallet, signature: tx.transaction.signatures[0]!, at: (tx.blockTime ?? Date.now() / 1000) * 1000 };
+  const trades: WalletTrade[] = [];
+  for (const mint of mints) {
+    const d = delta(mint);
+    // Un token reçu sans payer est un airdrop ; un token envoyé sans rien recevoir est un transfert.
+    if (d > 0n && (paid || swapped)) trades.push({ ...base, side: "buy", mint, fraction: 1 });
+    if (d < 0n && (received || swapped)) trades.push({ ...base, side: "sell", mint, fraction: Number(-d) / Number(before.get(mint)!) });
+  }
+  return trades;
+}
+
+export class Rpc {
+  private url: string;
+  private limiter: RateLimiter;
+  constructor(url: string) {
+    this.url = url;
+    this.limiter = new RateLimiter(url.includes("api.mainnet-beta.solana.com") ? 300 : 100);
+  }
+  async call(method: string, params: unknown[]): Promise<unknown> {
+    const r = await fetchJson(`RPC ${method}`, this.url, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    }, { limiter: this.limiter }) as { result?: unknown; error?: { message?: string } };
+    if (r.error) throw new Error(`RPC ${method} : ${r.error.message ?? "erreur"}`);
+    return r.result;
+  }
+}
+
+const Signatures = z.array(z.object({ signature: z.string(), err: z.unknown(), blockTime: z.number().nullable().optional() }));
+
+export class WalletWatcher {
+  private rpc: Pick<Rpc, "call">;
+  private maxAgeMs: number;
+  private missing = new Map<string, number>();
+  constructor(rpc: Pick<Rpc, "call">, maxAgeMs: number) { this.rpc = rpc; this.maxAgeMs = maxAgeMs; }
+
+  /** Traite les nouvelles transactions, de la plus ancienne à la plus récente. */
+  async poll(wallet: string, cursors: State["cursors"], onTrade: (t: WalletTrade) => void) {
+    const until = cursors[wallet];
+    const sigs = Signatures.parse(await this.rpc.call("getSignaturesForAddress", [
+      wallet, { commitment: "confirmed", ...(until ? { until } : { limit: 1 }) },
+    ]));
+    if (!until) { // premier passage : on part de maintenant, sans rejouer l'historique
+      if (sigs[0]) cursors[wallet] = sigs[0].signature;
+      return;
+    }
+    for (const s of sigs.reverse()) {
+      const tooOld = s.blockTime != null && Date.now() - s.blockTime * 1000 > this.maxAgeMs;
+      if (!s.err && !tooOld) {
+        const raw = await this.rpc.call("getTransaction", [s.signature, {
+          commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 0,
+        }]);
+        if (raw === null) { // pas encore disponible : on réessaie, mais pas indéfiniment
+          const tries = (this.missing.get(s.signature) ?? 0) + 1;
+          this.missing.set(s.signature, tries);
+          if (tries < 5) return;
+        } else {
+          const tx = TxSchema.safeParse(raw);
+          if (tx.success) parseTrades(tx.data, wallet).forEach(onTrade);
+          else console.warn(`Transaction ignorée, format inconnu : ${s.signature}`);
+        }
+        this.missing.delete(s.signature);
+      }
+      cursors[wallet] = s.signature;
+    }
+  }
+}

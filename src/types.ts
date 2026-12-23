@@ -1,0 +1,51 @@
+/** Trade d'un wallet suivi, lu sur la blockchain. */
+export interface WalletTrade {
+  side: "buy" | "sell";
+  wallet: string;
+  mint: string;
+  signature: string;
+  at: number; // ms
+  /** Part du solde vendue (0 à 1). 1 pour un achat. */
+  fraction: number;
+}
+
+export interface Pair {
+  address: string;
+  name: string;
+  symbol: string;
+  liquidityUsd: number | null;
+  fdvUsd: number | null;
+  volume24hUsd: number | null;
+  createdAt: number | null;
+  links: string[];
+}
+
+export interface NarrativeResult { score: number; theme: string; reason: string }
+
+export interface Position {
+  mint: string;
+  symbol: string;
+  openedAt: number;
+  costSol: number;
+  initialRaw: string;
+  remainingRaw: string;
+  realizedSol: number;
+  takeProfitsHit: number;
+  valueSol: number;
+  buyers: string[];
+  sellers: string[];
+  noRouteSince: number | null;
+  reason: string;
+}
+
+export interface State {
+  version: 1;
+  startingSol: number;
+  cashSol: number;
+  paused: boolean;
+  day: { date: string; startEquity: number; halted: boolean; narratives: number };
+  cursors: Record<string, string>;
+  signals: Record<string, { wallet: string; at: number }[]>;
+  positions: Record<string, Position>;
+  cooldowns: Record<string, number>;
+}

@@ -1,0 +1,22 @@
+{
+  "wallets": [
+    { "address": "REMPLACE_PAR_UNE_ADRESSE_SOLANA", "label": "wallet 1" },
+    { "address": "REMPLACE_PAR_UNE_AUTRE_ADRESSE", "label": "wallet 2" }
+  ],
+  "startingBalanceSol": 10,
+  "entry": { "minWallets": 2, "windowMinutes": 10, "positionSol": 0.2, "maxPositions": 3, "cooldownMinutes": 60 },
+  "exit": {
+    "stopLossPct": 30,
+    "takeProfits": [
+      { "gainPct": 50, "sellPct": 33 },
+      { "gainPct": 100, "sellPct": 33 },
+      { "gainPct": 300, "sellPct": 34 }
+    ],
+    "maxHoldMinutes": 240,
+    "walletsSellingToExit": 1
+  },
+  "risk": { "maxDailyLossSol": 0.5 },
+  "safety": { "minLiquidityUsd": 15000, "maxTop10Pct": 30, "maxSingleHolderPct": 10, "maxRoundTripLossPct": 15 },
+  "narrative": { "blockBelow": 40, "fullSizeFrom": 70, "webSearch": true, "maxPerDay": 50 },
+  "costs": { "slippagePct": 2, "networkFeeSol": 0.002 }
+}

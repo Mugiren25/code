@@ -1,0 +1,89 @@
+import { loadConfig, loadEnv } from "./config.ts";
+import { Engine } from "./engine.ts";
+import { sleep } from "./http.ts";
+import { LiveFeed } from "./live.ts";
+import { getPairs, Jupiter } from "./market.ts";
+import { createNarrative } from "./narrative.ts";
+import { evaluateSafety, getSafetyFacts } from "./safety.ts";
+import { Rpc, WalletWatcher } from "./solana.ts";
+import { newState, Store } from "./store.ts";
+import { Telegram, type Command } from "./telegram.ts";
+
+const log = (text: string) => console.log(`${new Date().toISOString()} ${text}`);
+
+async function main() {
+  const env = loadEnv(), cfg = loadConfig();
+  const store = new Store();
+  const unlock = store.lock();
+  process.on("exit", unlock);
+
+  const rpc = new Rpc(env.rpcUrl), jupiter = new Jupiter(env.jupiterKey);
+  const telegram = env.telegram ? new Telegram(env.telegram) : null;
+  const notify = (text: string) => { log(text); void telegram?.send(text); };
+  const state = store.load() ?? newState(cfg.startingBalanceSol, Date.now());
+  const engine = new Engine(cfg, state, {
+    getPairs,
+    checkSafety: async (mint, pairs) => evaluateSafety(await getSafetyFacts(rpc, mint, pairs), cfg.safety),
+    narrative: env.anthropicKey ? createNarrative(env.anthropicKey, cfg.narrative) : null,
+    quoteBuy: (m, s) => jupiter.buy(m, s),
+    quoteSell: (m, r) => jupiter.sell(m, r),
+    save: (s) => store.save(s), journal: (e) => store.journal(e),
+    notify, log, now: Date.now,
+  });
+
+  let stopping = false;
+  const stop = () => { if (stopping) process.exit(1); stopping = true; log("Arrêt en cours..."); };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+
+  const onCommand = async (c: Command) => {
+    if (c === "panic") return engine.panic();
+    if (c !== "status") engine.setPaused(c === "pause");
+    notify(engine.status());
+  };
+  void telegram?.listen(onCommand, () => stopping);
+  notify(`${engine.status()}\n${cfg.wallets.length} wallets suivis. Aucun argent réel n'est engagé.`);
+
+  const loop = async (name: string, seconds: number, run: () => Promise<void>) => {
+    while (!stopping) {
+      try { await run(); } catch (e) { log(`${name} : ${(e as Error).message}`); }
+      await sleep(seconds * 1000);
+    }
+  };
+  const watcher = new WalletWatcher(rpc, cfg.entry.windowMinutes * 60_000);
+  const woken = new Set<string>();
+  const wake = new Map<string, () => void>();
+  const active = new Set<string>();
+  const live = new LiveFeed(env.rpcUrl, cfg.wallets.map((w) => w.address), (w) => { active.add(w); wake.get(w)?.(); });
+  live.start();
+
+  const follow = async (address: string, label: string) => {
+    while (!stopping) {
+      active.delete(address);
+      const before = state.cursors[address];
+      try {
+        await watcher.poll(address, state.cursors, (t) => {
+          void engine.onTrade(t).catch((e) => log(`Analyse : ${(e as Error).message}`));
+        });
+      } catch (e) { log(`Wallet ${label} : ${(e as Error).message}`); }
+      if (active.has(address)) { await sleep(1000); continue; }
+      // En direct, une lecture par minute suffit comme filet de sécurité. Sinon on interroge en boucle.
+      // Juste après un signal sans nouvelle transaction visible, le RPC est en retard : on relit vite.
+      const seconds = woken.delete(address) && state.cursors[address] === before ? 2 : live.connected ? 60 : cfg.pollSeconds;
+      await Promise.race([sleep(seconds * 1000), new Promise<void>((r) => wake.set(address, () => { woken.add(address); r(); }))]);
+      wake.delete(address);
+    }
+  };
+
+  await Promise.all([
+    loop("Positions", 3, () => engine.tick()),
+    loop("Arrêt d'urgence", 1, async () => {
+      if (store.takeStopFile()) await engine.panic();
+    }),
+    (async () => { while (!stopping) await sleep(500); live.stop(); store.save(state); process.exit(0); })(),
+    // Chaque wallet a sa boucle : un wallet en erreur ne bloque pas les autres.
+    ...cfg.wallets.map((w) => follow(w.address, w.label)),
+  ]);
+}
+
+main().catch((e) => { console.error((e as Error).message); process.exit(1); });

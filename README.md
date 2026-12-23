@@ -1,0 +1,41 @@
+# Bot memecoin Solana (simulation)
+
+Suit des wallets, vérifie chaque token, note sa narrative et trade **avec de l'argent fictif** aux vrais prix.
+Il ne contient aucun code pour signer une transaction et ne demande aucune clé privée.
+
+## Démarrer
+Il faut Node 22.18 ou plus récent.
+
+```bash
+npm install
+cp config.example.json config.json   # mets-y les wallets à suivre (2 minimum)
+cp .env.example .env                 # RPC, clés optionnelles
+npm run check                        # teste les services
+npm start
+```
+
+| Commande | Effet |
+|---|---|
+| `npm run import -- export.json SMART,COPY` | Remplace les wallets suivis par ces groupes d'un export Axiom |
+| `npm run report` | Résultats des trades terminés |
+| `npm run panic` | Vend tout et met les achats en pause (le bot doit tourner) |
+| Telegram `/status` `/pause` `/resume` `/panic` | Pilotage à distance |
+
+Après `npm run panic` sans Telegram, pour reprendre : arrête le bot, mets `"paused": false` dans `data/state.json`, relance.
+
+## Règles par défaut (`config.json`)
+- **Achat** : 2 wallets suivis achètent le même token en 10 minutes, et tous les filtres passent. Mise de 0.2 SOL.
+- **Refus** : liquidité sous 15 000 $, création ou gel encore possible, extension de token à risque, un wallet à plus de 10 % ou les 10 premiers à plus de 30 %, aller-retour qui coûte plus de 15 %, donnée manquante.
+- **Narrative** : sous 40, refus. De 40 à 69, demi-mise. À partir de 70, mise pleine. Si la note est indisponible, demi-mise.
+- **Vente** : -30 %, un wallet suivi vend au moins la moitié de son solde, ou 4 heures. Profits pris à +50 %, +100 % et +300 %.
+- **Limites** : 3 positions, 0.5 SOL de perte par jour (jour UTC).
+
+## Limites à connaître
+- La simulation est plus optimiste que le réel : ordres ratés, bots plus rapides et MEV ne sont estimés que par `costs`.
+- Une route de vente au moment de l'achat ne garantit pas qu'elle existera plus tard.
+- Les tokens encore sur la courbe pump.fun sont en général refusés, faute de liquidité publiée.
+- Les wallets sont suivis en direct par WebSocket, avec une relecture par minute. Si le direct tombe, ils sont interrogés toutes les 5 secondes. Pendant un arrêt du bot, rien n'est surveillé, et les trades de plus de 10 minutes ne sont pas rattrapés.
+- Deux wallets d'une même personne comptent comme deux acheteurs : n'en garde qu'un par personne.
+- Le RPC public limite fortement le débit : prends un RPC dédié pour un usage continu.
+- `startingBalanceSol` ne compte qu'au premier lancement. Pour repartir de zéro, renomme le dossier `data`.
+- La note de narrative appelle l'API Claude, facturée à l'usage (50 analyses par jour au maximum).
