@@ -164,3 +164,25 @@ test("frais et glissement comptés à l'achat et à la vente", async () => {
   await open(); await e.panic();
   near(e.state.cashSol, 10 - 0.202 + (0.2 * 0.98 * 0.98 - 0.002));
 });
+
+test("argent fictif : ajouter ou retirer n'est ni un gain ni une perte", async () => {
+  const { w, e, open } = setup();
+  await open(); w.price = 1.1; await e.tick();
+  const gain = () => [e.equity() - e.state.startingSol, e.equity() - e.state.day.startEquity];
+  const before = gain();
+  e.addFunds(5); near(e.state.cashSol, 14.8); near(gain()[0]!, before[0]!); near(gain()[1]!, before[1]!);
+  e.addFunds(-14.8); near(e.state.cashSol, 0);
+  assert.throws(() => e.addFunds(-1), /retirer autant/);
+  for (const bad of [0, NaN, Infinity, 1e9]) assert.throws(() => e.addFunds(bad), /montant/);
+});
+
+test("argent fictif : la mise et la perte du jour choisies servent et sont gardées", async () => {
+  const { w, e, open, cfg } = setup();
+  e.setMoney(1, 0.2); await open(); near(e.state.positions[M]!.costSol, 1);
+  w.price = 0.75; await e.tick(); assert.equal(e.state.day.halted, true);
+  e.setMoney(1, 0.1); assert.equal(e.state.day.halted, true);
+  e.setMoney(1, 3); assert.equal(e.state.day.halted, false);
+  assert.throws(() => e.setMoney(0, 1), /plus grandes/); assert.throws(() => e.setMoney(1, NaN), /plus grandes/);
+  const again = ConfigSchema.parse({ wallets: cfg.wallets }); new Engine(again, e.state, {} as never);
+  assert.deepEqual([again.entry.positionSol, again.risk.maxDailyLossSol], [1, 3]);
+});

@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { join } from "node:path";
+import { z } from "zod";
 import type { Charts, Mark } from "./charts.ts";
 import type { Config } from "./config.ts";
 import { gainPct, type Engine } from "./engine.ts";
@@ -89,6 +90,14 @@ export class Board {
       charts: charts?.view(this.chartMints(engine, charts), (m) => this.botMarks(m), now) ?? [],
     };
   }
+}
+
+/** Demandes du panneau « Argent du bot », en simulation. */
+export function setFunds(engine: Engine, body: string) {
+  const n = z.coerce.number(), q = z.union([z.strictObject({ add: n }), z.strictObject({ stake: n, dailyLoss: n })]).safeParse(JSON.parse(body));
+  if (!q.success) throw new Error("Entre un nombre, par exemple 1 ou 0.5.");
+  if ("add" in q.data) engine.addFunds(q.data.add); else engine.setMoney(q.data.stake, q.data.dailyLoss);
+  return {};
 }
 
 /** Refuse les requêtes d'un site web qui essaierait de piloter le bot depuis le navigateur. */

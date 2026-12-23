@@ -30,6 +30,11 @@ Extrais le zip, puis double-clique sur `INSTALLER-WINDOWS.bat`. Il installe tout
 ## Tableau de bord
 Quand le bot tourne, ouvre http://127.0.0.1:4173 (4174 en mode réel). La page n'est accessible que depuis cet ordinateur.
 
+## Ethereum et Robinhood (simulation seulement)
+En haut de la page, choisis le réseau, colle les adresses `0x` à étudier, enregistre, puis clique sur « Activer les trades auto ». Tant que ce bouton n'est pas activé, le bot observe sans trader. Chaque réseau a son argent fictif, sa liste et ses trades (`data/ethereum`, `data/robinhood`). La sécurité des tokens vient de GoPlus : un token inconnu de GoPlus est refusé. Les prix d'achat et de vente sont estimés à partir de DexScreener. Aucune transaction réelle n'existe sur ces réseaux.
+
+Le panneau « Argent du bot » sert à ajouter ou retirer de l'argent fictif, et à choisir la mise et la perte maximum du jour. Ces réglages remplacent ceux de `config.json`. En mode réel, il donne l'adresse du wallet du bot et compte les dépôts.
+
 ## Mode réel (désactivé par défaut)
 Le guide pas à pas est dans `TUTORIEL-MODE-REEL.html`. En bref : `npm run setup-real` demande la clé privée d'un wallet réservé au bot, puis `npm run start-real` démarre avec de l'argent réel. `npm start` reste toujours en simulation. Clé, limites et historique sont dans `data-live/`, séparés de la simulation. Prévu pour Windows, pas pour l'installateur serveur.
 

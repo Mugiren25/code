@@ -43,6 +43,9 @@ export interface Deps {
   unit?: string;
 }
 
+/** Argent fictif maximum sur un réseau. */
+const MAX_FUNDS = 100_000;
+
 const errText = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]!.slice(0, 200) : String(e));
 
 /** Gain en % de ce qui reste à vendre : c'est lui qui déclenche stop-loss et prises de profit. */
@@ -69,6 +72,7 @@ export class Engine {
     this.tag = deps.live ? "[RÉEL]" : "[SIMULATION]";
     this.labels = new Map();
     this.relabel();
+    if (state.money && !deps.live) this.useMoney(state.money);
   }
 
   private sum(n: number) { return `${n.toFixed(4)} ${this.d.unit ?? "SOL"}`; }
@@ -78,6 +82,50 @@ export class Engine {
   relabel() { this.labels = new Map(this.cfg.wallets.map((w) => [w.address, w.label])); }
 
   equity() { return this.state.cashSol + Object.values(this.state.positions).reduce((s, p) => s + p.valueSol, 0); }
+
+  private useMoney(m: { stake: number; dailyLoss: number }) { this.cfg.entry.positionSol = m.stake; this.cfg.risk.maxDailyLossSol = m.dailyLoss; }
+
+  /** Un dépôt ou un retrait n'est ni un gain ni une perte. */
+  private deposit(n: number) {
+    this.rollDay();
+    this.state.cashSol += n; this.state.startingSol += n; this.state.day.startEquity += n;
+    this.d.save(this.state);
+  }
+
+  /** Simulation : ajoute (ou retire, si négatif) de l'argent fictif. */
+  addFunds(n: number) {
+    if (this.d.live) throw new Error("En argent réel, envoie des SOL sur le wallet du bot.");
+    if (!Number.isFinite(n) || n === 0 || Math.abs(n) > MAX_FUNDS) throw new Error("Entre un montant plus grand que 0.");
+    if (this.state.cashSol + n < 0) throw new Error(`Tu ne peux pas retirer autant : il reste ${this.sum(this.state.cashSol)} disponibles.`);
+    if (this.equity() + n > MAX_FUNDS) throw new Error(`Le maximum est ${MAX_FUNDS} ${this.d.unit ?? "SOL"}.`);
+    this.deposit(n);
+    this.d.log(`${n > 0 ? "Fonds ajoutés" : "Fonds retirés"} : ${this.sum(Math.abs(n))}, argent fictif`);
+  }
+
+  /** Simulation : mise par trade et perte du jour qui bloque les achats. */
+  setMoney(stake: number, dailyLoss: number) {
+    if (this.d.live) throw new Error("En argent réel, ces limites se règlent à l'activation.");
+    if (!(stake > 0) || !(dailyLoss > 0) || stake > MAX_FUNDS || dailyLoss > MAX_FUNDS) throw new Error("La mise et la perte du jour doivent être plus grandes que 0.");
+    this.rollDay();
+    this.state.money = { stake, dailyLoss };
+    this.useMoney(this.state.money);
+    if (this.state.day.startEquity - this.equity() < dailyLoss) this.state.day.halted = false;
+    this.d.save(this.state);
+    this.d.log(`Mise par trade : ${this.sum(stake)}. Achats bloqués après ${this.sum(dailyLoss)} de perte dans la journée.`);
+  }
+
+  /** Argent réel : compte un dépôt fait pendant que le bot tourne. Renvoie l'écart trouvé. */
+  async findDeposit(): Promise<number> {
+    const live = this.d.live;
+    if (!live) throw new Error("Seulement en argent réel.");
+    const busy = () => this.entering.size + this.buying.size + this.selling.size + this.closing.size + Object.keys(this.state.positions).length + Object.keys(this.state.pendingBuys ?? {}).length > 0;
+    const wait = new Error("Le bot a un trade en cours. Ton dépôt sera compté quand ce trade sera fini : réessaie à ce moment-là.");
+    if (busy()) throw wait;
+    const before = this.state.cashSol, delta = (await live.solBalance()) - before;
+    if (busy() || this.state.cashSol !== before) throw wait;
+    if (Math.abs(delta) > 1e-6) { this.deposit(delta); this.d.log(`Solde du wallet mis à jour : ${this.signed(delta)}`); }
+    return delta;
+  }
 
   setPaused(paused: boolean) { this.state.paused = paused; this.d.save(this.state); }
 
@@ -240,10 +288,7 @@ export class Engine {
     for (const p of Object.values(this.state.positions)) await this.alignWithWallet(live, p);
     // L'écart restant vient d'un dépôt ou d'un retrait : ce n'est ni un gain ni une perte.
     const delta = (await live.solBalance()) - this.state.cashSol;
-    this.state.cashSol += delta;
-    this.state.startingSol += delta;
-    this.state.day.startEquity += delta;
-    this.d.save(this.state);
+    this.deposit(delta);
   }
 
   /** Une partie a pu être vendue sans être enregistrée (coupure, ou vente à la main). */

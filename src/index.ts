@@ -18,7 +18,7 @@ import { newState, Store } from "./store.ts";
 import { RealSetup } from "./switch.ts";
 import { Telegram, type Command } from "./telegram.ts";
 import { Trader } from "./trader.ts";
-import { Board, serve } from "./web.ts";
+import { Board, serve, setFunds } from "./web.ts";
 
 let board: Board | null = null;
 const log = (text: string) => { console.log(`${new Date().toISOString()} ${text}`); board?.log(text); };
@@ -122,6 +122,11 @@ async function main() {
   }, log, {
     "chain-wallets": async (text, id) => chosen(id).setWallets(text),
     "chain-on": async (_text, id) => chosen(id).activate(),
+    money: async (text, id) => setFunds(id === "solana" ? engine : chosen(id).engine, text),
+    ...(real ? { deposit: async () => {
+      const found = await engine.findDeposit(), max = real.limits.maxWalletSol;
+      return { found, warning: engine.state.cashSol > max ? `Attention : ce wallet dépasse la limite de ${max} SOL. Au prochain démarrage, le bot refusera de se lancer tant que l'excédent n'est pas retiré.` : null };
+    } } : {}),
     check: async (text) => { const r = await check(text); flow.start(r.mint, r.name, r.creator); return r; },
     ...(setup ? {
       "real-look": (secret: string) => setup.look(secret), "real-on": (form: string) => setup.activate(form), "real-off": () => setup.remove(),

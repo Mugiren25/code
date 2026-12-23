@@ -185,3 +185,15 @@ test("notReady : exige 100 trades, 14 jours et un gain sans les 3 meilleurs", ()
   assert.equal(notReady([]).length, 3);
   assert.match(notReady(make(120, (i) => (i < 3 ? 5 : -0.01)))[0]!, /3 meilleurs/);
 });
+
+test("moteur réel : un dépôt est compté sans devenir un gain, jamais pendant un trade", async () => {
+  const x = live();
+  x.w.sol = 1.5; assert.ok(Math.abs(await x.e.findDeposit() - 0.5) < 1e-9);
+  assert.deepEqual([x.e.state.cashSol, x.e.state.startingSol, x.e.state.day.startEquity], [1.5, 1.5, 1.5]);
+  assert.equal(await x.e.findDeposit(), 0);
+  assert.throws(() => x.e.addFunds(1), /envoie des SOL/); assert.throws(() => x.e.setMoney(5, 5), /activation/);
+  await x.open(); await assert.rejects(x.e.findDeposit(), /trade en cours/);
+  const state = newState(1, Date.UTC(2026, 0, 1, 12)); state.money = { stake: 50, dailyLoss: 50 };
+  const y = live({}, state); await y.open();
+  assert.ok(y.e.state.positions[M]!.costSol < 0.11, "les réglages de simulation ne touchent pas l'argent réel");
+});

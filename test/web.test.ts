@@ -8,7 +8,7 @@ import { Script } from "node:vm";
 import { ConfigSchema } from "../src/config.ts";
 import { Engine, gainPct } from "../src/engine.ts";
 import { newState } from "../src/store.ts";
-import { allowed, Board, serve, stats } from "../src/web.ts";
+import { allowed, Board, serve, stats, setFunds } from "../src/web.ts";
 
 test("tableau de bord : seule la page locale peut commander le bot", async () => {
   const acts: string[] = [];
@@ -62,4 +62,13 @@ test("tableau de bord : dit ce qui manque avant l'argent réel", () => {
 test("tableau de bord : le script de la page est valide", () => {
   const page = readFileSync(new URL("../src/dashboard.html", import.meta.url), "utf8");
   new Script(/<script>([\s\S]*)<\/script>/.exec(page)![1]!);
+});
+
+test("tableau de bord : demandes d'argent mal formées refusées", () => {
+  const cfg = ConfigSchema.parse({ wallets: ["A", "B"].map((c) => ({ address: c.repeat(40), label: c })) });
+  const engine = new Engine(cfg, newState(10, Date.now()), { save() {}, log() {}, now: Date.now } as never);
+  setFunds(engine, '{"add":2.5}'); assert.equal(engine.state.cashSol, 12.5);
+  setFunds(engine, '{"stake":"0.4","dailyLoss":"1"}'); assert.equal(cfg.entry.positionSol, 0.4);
+  for (const bad of ["{}", '{"add":"abc"}', '{"add":""}', '{"add":null}', '{"stake":1}', '{"add":1,"stake":2}']) assert.throws(() => setFunds(engine, bad));
+  assert.equal(engine.state.cashSol, 12.5);
 });

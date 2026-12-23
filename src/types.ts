@@ -56,4 +56,6 @@ export interface State {
   positions: Record<string, Position>;
   cooldowns: Record<string, number>;
   pendingBuys?: Record<string, PendingBuy>;
+  /** Réglages d'argent choisis sur la page, en simulation. Ils remplacent ceux de la configuration. */
+  money?: { stake: number; dailyLoss: number };
 }
