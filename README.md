@@ -26,6 +26,9 @@ Après `npm run panic` sans Telegram, pour reprendre : arrête le bot, mets `"pa
 ## Sur Windows, sans ligne de commande
 Extrais le zip, puis double-clique sur `INSTALLER-WINDOWS.bat`. Il installe tout dans `%LOCALAPPDATA%\memecoin-bot`, sans droits administrateur, et crée un dossier `Bot memecoin` sur le bureau.
 
+## Mode réel (désactivé par défaut)
+Le guide pas à pas est dans `TUTORIEL-MODE-REEL.html`. En bref : `npm run setup-real` demande la clé privée d'un wallet réservé au bot, puis `npm run start-real` démarre avec de l'argent réel. `npm start` reste toujours en simulation. Clé, limites et historique sont dans `data-live/`, séparés de la simulation. Prévu pour Windows, pas pour l'installateur serveur.
+
 ## Sur un serveur (24h/24)
 Ubuntu 22.04 ou plus récent, 1 Go de mémoire. Depuis le dossier dézippé, qui contient `config.json` :
 

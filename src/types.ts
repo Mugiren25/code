@@ -36,7 +36,14 @@ export interface Position {
   sellers: string[];
   noRouteSince: number | null;
   reason: string;
+  /** Mode réel : sortie décidée, à retenter jusqu'à la vente. */
+  exiting?: string;
+  /** Mode réel : dernier mouvement confirmé. */
+  movedAt?: number;
 }
+
+/** Mode réel : achat envoyé dont le résultat n'est pas encore enregistré. */
+export interface PendingBuy { at: number; name: string; costSol: number; buyers: string[]; reason: string }
 
 export interface State {
   version: 1;
@@ -48,4 +55,5 @@ export interface State {
   signals: Record<string, { wallet: string; at: number }[]>;
   positions: Record<string, Position>;
   cooldowns: Record<string, number>;
+  pendingBuys?: Record<string, PendingBuy>;
 }

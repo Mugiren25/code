@@ -1,19 +1,28 @@
-﻿# Lance une action du bot : start, report, panic, resume, check.
+﻿# Lance une action du bot : start, report, panic, resume, check, setup-real, start-real, resume-real.
 param([string]$action = 'start')
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 Set-Location $PSScriptRoot
 $node = Join-Path $PSScriptRoot 'node/node.exe'
-$state = Join-Path $PSScriptRoot 'data/state.json'
-$lock = Join-Path $PSScriptRoot 'data/bot.lock'
-function Test-Running { (Test-Path $lock) -and ((Get-Date) - (Get-Item $lock).LastWriteTime).TotalSeconds -lt 60 }
+$real = $action -like '*-real'
+$data = Join-Path $PSScriptRoot $(if ($real) { 'data-live' } else { 'data' })
+$state = Join-Path $data 'state.json'
+$botArgs = @('src/index.ts')
+if ($real) { $botArgs += '--real'; $action = $action -replace '-real$', '' }
+function Test-Running([string]$dir = $data) { $lock = Join-Path $dir 'bot.lock'; (Test-Path $lock) -and ((Get-Date) - (Get-Item $lock).LastWriteTime).TotalSeconds -lt 60 }
 
 switch ($action) {
-  'report' { & $node src/report.ts }
+  'report' {
+    & $node src/report.ts
+    if (Test-Path (Join-Path $PSScriptRoot 'data-live/trades.jsonl')) { Write-Host ''; & $node src/report.ts --real }
+  }
+  'setup' { & $node src/setup-real.ts }
   'check' { & $node src/check.ts }
   'panic' {
-    if (-not (Test-Running)) { Write-Host "Le bot ne tourne pas : démarre-le d'abord."; break }
-    New-Item -ItemType File -Force (Join-Path $PSScriptRoot 'data/STOP') | Out-Null
+    # Arrête la simulation et le mode réel : dans l'urgence, on ne choisit pas.
+    $running = @('data', 'data-live') | ForEach-Object { Join-Path $PSScriptRoot $_ } | Where-Object { Test-Running $_ }
+    if (-not $running) { Write-Host "Le bot ne tourne pas : démarre-le d'abord."; break }
+    $running | ForEach-Object { New-Item -ItemType File -Force (Join-Path $_ 'STOP') | Out-Null }
     Write-Host 'Demande envoyée. Regarde la fenêtre du bot.'
   }
   'resume' {
@@ -24,6 +33,7 @@ switch ($action) {
     Write-Host 'Achats réactivés. Tu peux redémarrer le bot.'
   }
   'start' {
+    if ($real) { $host.UI.RawUI.WindowTitle = 'Bot memecoin - ARGENT REEL'; Write-Host 'ARGENT RÉEL' -ForegroundColor Red }
     try {
       # Empêche la mise en veille tant que cette fenêtre est ouverte, et désactive la sélection
       # à la souris, qui mettrait le bot en pause sans prévenir.
@@ -35,7 +45,7 @@ switch ($action) {
     Write-Host 'Laisse cette fenêtre ouverte. Pour arrêter le bot : Ctrl+C, ou ferme-la.'
     while ($true) {
       $began = Get-Date
-      & $node src/index.ts
+      & $node @botArgs
       if ($LASTEXITCODE -eq 0) { break }
       if (((Get-Date) - $began).TotalSeconds -lt 30) { Write-Host 'Le bot ne démarre pas. Lis le message ci-dessus.'; break }
       Write-Host 'Le bot s''est arrêté. Nouvel essai dans 10 secondes...'

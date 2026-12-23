@@ -10,6 +10,8 @@
     "start": "node src/index.ts",
     "check": "node src/check.ts",
     "import": "node src/import.ts",
+    "setup-real": "node src/setup-real.ts",
+    "start-real": "node src/index.ts --real",
     "report": "node src/report.ts",
     "panic": "node -e \"require('fs').mkdirSync('data',{recursive:true});require('fs').writeFileSync('data/STOP','')\"",
     "typecheck": "tsc --noEmit",

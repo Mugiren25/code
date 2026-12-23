@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { Store } from "./store.ts";
 
-interface Entry { type: string; pnlSol?: number; costSol?: number; why?: string }
+export interface Entry { type: string; at?: number; pnlSol?: number; costSol?: number; why?: string }
 
 export function summarize(entries: Entry[]): string {
   const pnls = entries.flatMap((e) => (e.type === "close" && e.pnlSol !== undefined ? [e.pnlSol] : []));
@@ -14,7 +14,7 @@ export function summarize(entries: Entry[]): string {
   return [
     `Trades terminés : ${pnls.length}   Tokens refusés : ${rejects}`,
     `Trades gagnants : ${((pnls.filter((p) => p > 0).length / pnls.length) * 100).toFixed(0)}%`,
-    `Résultat total : ${f(total)} (frais et glissement estimés inclus)`,
+    `Résultat total : ${f(total)} (frais inclus)`,
     `Résultat sans le meilleur trade : ${f(total - best)}`,
     `Pire trade : ${f(Math.min(...pnls))}   Plus grosse baisse : ${f(-drawdown)}`,
     ...(pnls.length < 100 ? [`Attention : ${pnls.length} trades, c'est trop peu pour conclure. Attends-en au moins 100.`] : []),
@@ -22,6 +22,8 @@ export function summarize(entries: Entry[]): string {
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
-  const path = new Store().journalPath;
+  const real = process.argv.includes("--real");
+  const path = new Store(real ? "data-live" : "data").journalPath;
+  console.log(real ? "ARGENT RÉEL" : "SIMULATION");
   console.log(summarize(existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []));
 }

@@ -1,7 +1,9 @@
 import type { Config } from "./config.ts";
 import { NoRouteError } from "./market.ts";
+import { sleep } from "./http.ts";
 import { dayOf } from "./store.ts";
-import type { NarrativeResult, Pair, Position, State, WalletTrade } from "./types.ts";
+import { UncertainError } from "./trader.ts";
+import type { NarrativeResult, Pair, PendingBuy, Position, State, WalletTrade } from "./types.ts";
 
 const MIN = 60_000;
 /** Une vraie vente partielle plutôt qu'un simple allègement. */
@@ -9,6 +11,19 @@ const MEANINGFUL_SELL = 0.5;
 /** Sans route de vente pendant ce temps, la position est considérée perdue. */
 const NO_ROUTE_WRITE_OFF_MS = 10 * MIN;
 const RETRY_AFTER_ERROR_MS = MIN;
+/** Après ce délai, une transaction envoyée est soit exécutée, soit expirée. */
+const PENDING_SETTLE_MS = 4 * MIN;
+/** Juste après un mouvement, un RPC en retard peut encore afficher l'ancien solde. */
+const TRUST_BALANCE_AFTER_MS = MIN;
+
+/** Exécution avec de l'argent réel. Absent = simulation. */
+export interface LiveExecution {
+  reserveSol: number;
+  buy(mint: string, sol: number): Promise<{ raw: bigint; costSol: number }>;
+  sell(mint: string, raw: bigint, failures: number): Promise<number>;
+  balance(mint: string): Promise<bigint>;
+  solBalance(): Promise<number>;
+}
 
 export interface Deps {
   getPairs(mint: string): Promise<Pair[]>;
@@ -23,6 +38,7 @@ export interface Deps {
   notify(text: string): void;
   log(text: string): void;
   now(): number;
+  live?: LiveExecution;
 }
 
 const sol = (n: number) => `${n.toFixed(4)} SOL`;
@@ -37,9 +53,17 @@ export class Engine {
   private closing = new Set<string>();
   private failures = new Map<string, number>();
   private labels: Map<string, string>;
+  private tag: string;
+  private inflight = new Set<Promise<void>>();
+  private buying = new Set<string>();
+  private selling = new Set<string>();
+  private sellFailures = new Map<string, { count: number; retryAt: number }>();
+  private panics = 0;
+  private closed = false;
 
   constructor(cfg: Config, state: State, deps: Deps) {
     this.cfg = cfg; this.state = state; this.d = deps;
+    this.tag = deps.live ? "[RÉEL]" : "[SIMULATION]";
     this.labels = new Map(cfg.wallets.map((w) => [w.address, w.label]));
   }
 
@@ -75,12 +99,16 @@ export class Engine {
     this.rollDay();
     const s = this.state, e = this.cfg.entry;
     if (this.liveBuyers(mint).length < e.minWallets) return "pas assez de wallets acheteurs";
+    if (this.closed) return "arrêt du bot";
     if (s.positions[mint]) return "déjà en position";
+    const pending = s.pendingBuys ?? {};
+    if (pending[mint]) return "achat déjà envoyé";
     if (s.paused) return "bot en pause";
     if (s.day.halted) return "perte maximale du jour atteinte";
     if ((s.cooldowns[mint] ?? 0) > this.d.now()) return "token en délai d'attente";
-    if (Object.keys(s.positions).length >= e.maxPositions) return "nombre maximal de positions atteint";
-    if (s.cashSol < size + this.cfg.costs.networkFeeSol) return "solde fictif insuffisant";
+    if (Object.keys(s.positions).length + Object.keys(pending).length >= e.maxPositions) return "nombre maximal de positions atteint";
+    const committed = Object.values(pending).reduce((sum, b) => sum + b.costSol, 0) + (this.d.live?.reserveSol ?? 0);
+    if (s.cashSol - committed < size + this.cfg.costs.networkFeeSol) return this.d.live ? "solde du wallet insuffisant" : "solde fictif insuffisant";
     return null;
   }
 
@@ -125,19 +153,118 @@ export class Engine {
       const buyers = this.liveBuyers(mint);
       const cost = size + this.cfg.costs.networkFeeSol;
       const reason = `${buyers.map((w) => this.labels.get(w) ?? w).join(", ")} ont acheté. ${n.text}`;
-      this.state.cashSol -= cost;
-      this.state.positions[mint] = {
-        mint, symbol: name, openedAt: this.d.now(), costSol: cost,
-        initialRaw: String(raw), remainingRaw: String(raw), realizedSol: 0, takeProfitsHit: 0,
-        valueSol: back * keep, buyers, sellers: [], noRouteSince: null, reason,
-      };
-      this.d.save(this.state);
-      this.d.journal({ type: "buy", at: this.d.now(), mint, name, costSol: cost, reason });
-      this.d.notify(`[SIMULATION] Achat ${name} : ${sol(cost)}\n${reason}\n${mint}`);
+      if (this.d.live) return await this.track(this.liveBuy(this.d.live, mint, size, { at: this.d.now(), name, costSol: cost, buyers, reason }));
+      this.open(mint, { at: this.d.now(), name, costSol: cost, buyers, reason }, raw, cost, back * keep);
     } catch (e) {
       this.reject(mint, name, `vérification impossible : ${errText(e)}`, e instanceof NoRouteError ? undefined : RETRY_AFTER_ERROR_MS);
     } finally {
       this.entering.delete(mint);
+    }
+  }
+
+  private open(mint: string, b: PendingBuy, raw: bigint, costSol: number, valueSol: number) {
+    this.state.cashSol -= costSol;
+    this.state.positions[mint] = {
+      mint, symbol: b.name, openedAt: this.d.now(), costSol,
+      initialRaw: String(raw), remainingRaw: String(raw), realizedSol: 0, takeProfitsHit: 0,
+      valueSol, buyers: b.buyers, sellers: [], noRouteSince: null, reason: b.reason,
+    };
+    delete this.state.pendingBuys?.[mint];
+    this.d.save(this.state);
+    this.d.journal({ type: "buy", at: this.d.now(), mint, name: b.name, costSol, reason: b.reason });
+    this.d.notify(`${this.tag} Achat ${b.name} : ${sol(costSol)}\n${b.reason}\n${mint}`);
+  }
+
+  private track(work: Promise<void>): Promise<void> {
+    this.inflight.add(work);
+    return work.finally(() => this.inflight.delete(work));
+  }
+
+  /** Plus aucun nouvel achat ; se résout quand les transactions en cours sont réglées. */
+  async close(): Promise<void> {
+    this.closed = true;
+    while (this.inflight.size) await Promise.allSettled([...this.inflight]);
+  }
+
+  private async liveBuy(live: LiveExecution, mint: string, size: number, b: PendingBuy) {
+    const panics = this.panics;
+    // Enregistré avant l'envoi : si le bot est coupé ici, il retrouvera le token au redémarrage.
+    (this.state.pendingBuys ??= {})[mint] = b;
+    this.d.save(this.state);
+    this.buying.add(mint);
+    try {
+      const r = await live.buy(mint, size);
+      this.open(mint, b, r.raw, r.costSol, r.costSol);
+      if (this.panics !== panics) this.state.positions[mint]!.exiting = "arrêt d'urgence";
+    } catch (e) {
+      if (e instanceof UncertainError) {
+        this.d.notify(`${this.tag} Achat de ${b.name} : ${e.message}. Je vérifie le solde dans quelques minutes.`);
+        return;
+      }
+      delete this.state.pendingBuys![mint];
+      this.reject(mint, b.name, `achat non exécuté : ${errText(e)}`);
+    } finally {
+      this.buying.delete(mint);
+    }
+  }
+
+  /** Règle les achats dont le résultat était inconnu, d'après le solde réel. */
+  private async resolvePending(live: LiveExecution) {
+    for (const [mint, b] of Object.entries(this.state.pendingBuys ?? {})) {
+      if (this.buying.has(mint) || this.d.now() - b.at < PENDING_SETTLE_MS) continue;
+      const raw = await live.balance(mint);
+      if (raw > 0n) this.open(mint, { ...b, reason: `${b.reason} (coût estimé)` }, raw, b.costSol, b.costSol);
+      else { delete this.state.pendingBuys![mint]; this.reject(mint, b.name, "achat jamais exécuté"); }
+    }
+  }
+
+  /** Mode réel, au démarrage : aligne l'état enregistré sur ce que contient vraiment le wallet. */
+  async recover(): Promise<void> {
+    const live = this.d.live;
+    if (!live) return;
+    this.rollDay();
+    const last = Math.max(0, ...Object.values(this.state.pendingBuys ?? {}).map((b) => b.at));
+    const wait = last + PENDING_SETTLE_MS - this.d.now();
+    if (wait > 0) { this.d.log(`Un achat était en cours à l'arrêt. J'attends ${Math.ceil(wait / 1000)} s pour connaître son résultat.`); await sleep(wait); }
+    await this.resolvePending(live);
+    for (const p of Object.values(this.state.positions)) await this.alignWithWallet(live, p);
+    // L'écart restant vient d'un dépôt ou d'un retrait : ce n'est ni un gain ni une perte.
+    const delta = (await live.solBalance()) - this.state.cashSol;
+    this.state.cashSol += delta;
+    this.state.startingSol += delta;
+    this.state.day.startEquity += delta;
+    this.d.save(this.state);
+  }
+
+  /** Une partie a pu être vendue sans être enregistrée (coupure, ou vente à la main). */
+  private async alignWithWallet(live: LiveExecution, p: Position) {
+    const held = await live.balance(p.mint), expected = BigInt(p.remainingRaw);
+    if (held >= expected || this.d.now() - (p.movedAt ?? p.openedAt) < TRUST_BALANCE_AFTER_MS) return;
+    const missing = expected - held;
+    this.settle(p, missing, p.valueSol * (Number(missing) / Number(expected)), "déjà vendu d'après le wallet, montant estimé");
+  }
+
+  private async liveSell(live: LiveExecution, p: Position, amount: bigint, why: string, takeProfitsHit?: number) {
+    this.selling.add(p.mint);
+    const failures = this.sellFailures.get(p.mint)?.count ?? 0;
+    try {
+      await this.alignWithWallet(live, p);
+      const left = BigInt(p.remainingRaw);
+      if (left === 0n) return;
+      const selling = amount > left ? left : amount;
+      const received = await live.sell(p.mint, selling, failures);
+      if (takeProfitsHit !== undefined) p.takeProfitsHit = takeProfitsHit;
+      p.movedAt = this.d.now();
+      this.sellFailures.delete(p.mint);
+      this.settle(p, selling, received, why);
+    } catch (e) {
+      // Résultat inconnu : on laisse passer l'expiration, puis le solde dira ce qui s'est passé.
+      const wait = e instanceof UncertainError ? MIN : Math.min(3000 * 2 ** failures, MIN);
+      this.sellFailures.set(p.mint, { count: failures + 1, retryAt: this.d.now() + wait });
+      this.d.log(`Vente de ${p.symbol} ratée (essai ${failures + 1}) : ${errText(e)}`);
+      if (failures === 2) this.d.notify(`${this.tag} Je n'arrive pas à vendre ${p.symbol} : ${errText(e)}. Je continue d'essayer. Tu peux aussi le vendre toi-même dans Phantom.\n${p.mint}`);
+    } finally {
+      this.selling.delete(p.mint);
     }
   }
 
@@ -159,27 +286,30 @@ export class Engine {
   async tick(): Promise<void> {
     this.rollDay();
     this.prune();
+    if (this.d.live) await this.resolvePending(this.d.live).catch((e) => this.d.log(`Achat en attente : ${errText(e)}`));
     for (const mint of Object.keys(this.state.positions)) await this.manage(mint);
     const loss = this.state.day.startEquity - this.equity();
     if (!this.state.day.halted && loss >= this.cfg.risk.maxDailyLossSol) {
       this.state.day.halted = true;
-      this.d.notify(`[SIMULATION] Perte du jour : ${sol(loss)}. Plus aucun achat avant demain (UTC). Les positions ouvertes restent gérées.`);
+      this.d.notify(`${this.tag} Perte du jour : ${sol(loss)}. Plus aucun achat avant demain (UTC). Les positions ouvertes restent gérées.`);
     }
     this.d.save(this.state);
   }
 
   async panic(): Promise<void> {
+    this.panics++;
+    if (this.d.live) for (const p of Object.values(this.state.positions)) p.exiting = "arrêt d'urgence"; // retenté jusqu'à la vente
     this.setPaused(true);
     const mints = Object.keys(this.state.positions);
-    this.d.notify(`[SIMULATION] Arrêt d'urgence : achats en pause, vente de ${mints.length} position(s).`);
+    this.d.notify(`${this.tag} Arrêt d'urgence : achats en pause, vente de ${mints.length} position(s).`);
     for (const mint of mints) await this.manage(mint, "arrêt d'urgence");
   }
 
   private async manage(mint: string, force?: string) {
     const p = this.state.positions[mint];
-    if (!p) return;
+    if (!p || this.selling.has(mint)) return;
     if (this.closing.has(mint)) {
-      if (force) this.d.notify(`[SIMULATION] ${p.symbol} est déjà en cours de traitement. Vérifie avec /status.`);
+      if (force && !this.d.live) this.d.notify(`${this.tag} ${p.symbol} est déjà en cours de traitement. Vérifie avec /status.`);
       return;
     }
     this.closing.add(mint);
@@ -191,7 +321,14 @@ export class Engine {
       const basis = p.costSol * (Number(remaining) / Number(initial));
       const gain = (p.valueSol / basis - 1) * 100;
 
-      const why = force ?? this.exitReason(p, gain);
+      const live = this.d.live;
+      if (live && (this.sellFailures.get(mint)?.retryAt ?? 0) > this.d.now()) return;
+      const why = force ?? p.exiting ?? this.exitReason(p, gain);
+      if (why && live) {
+        p.exiting = why;
+        void this.track(this.liveSell(live, p, remaining, `${why} (${gain.toFixed(0)}%)`));
+        return;
+      }
       if (why) return this.settle(p, remaining, p.valueSol, `${why} (${gain.toFixed(0)}%)`);
 
       const tps = this.cfg.exit.takeProfits;
@@ -201,6 +338,10 @@ export class Engine {
       const target = (initial * BigInt(Math.round(pctToSell * 100))) / 10_000n;
       const allSold = tps.slice(0, hit).reduce((s, t) => s + t.sellPct, 0) >= 100;
       const amount = allSold || target > remaining ? remaining : target;
+      if (live) {
+        void this.track(this.liveSell(live, p, amount, `prise de profit (+${gain.toFixed(0)}%)`, hit));
+        return;
+      }
       const proceeds = amount === remaining ? p.valueSol : this.net(await this.d.quoteSell(mint, amount));
       p.takeProfitsHit = hit;
       this.settle(p, amount, proceeds, `prise de profit (+${gain.toFixed(0)}%)`);
@@ -228,10 +369,10 @@ export class Engine {
       // Panne réseau : le prix est inconnu, on garde la dernière valeur et on réessaie.
       const n = (this.failures.get(p.mint) ?? 0) + 1;
       this.failures.set(p.mint, n);
-      if (n === 5) this.d.notify(`[SIMULATION] Prix de ${p.symbol} indisponible depuis 5 essais. Le stop-loss ne peut pas agir pour l'instant.`);
+      if (n === 5) this.d.notify(`${this.tag} Prix de ${p.symbol} indisponible depuis 5 essais. Le stop-loss ne peut pas agir pour l'instant.`);
     }
     this.d.log(`Prix de ${p.symbol} indisponible : ${errText(e)}`);
-    if (force) this.d.notify(`[SIMULATION] ${p.symbol} n'a pas pu être vendu : ${errText(e)}. Relance l'arrêt d'urgence.`);
+    if (force && !this.d.live) this.d.notify(`${this.tag} ${p.symbol} n'a pas pu être vendu : ${errText(e)}. Relance l'arrêt d'urgence.`);
   }
 
   /** Produit net après glissement et frais. */
@@ -256,7 +397,7 @@ export class Engine {
     this.d.journal(done
       ? { type: "close", at: this.d.now(), mint: p.mint, name: p.symbol, proceedsSol: proceeds, costSol: p.costSol, pnlSol: pnl, openedAt: p.openedAt, why }
       : { type: "partial", at: this.d.now(), mint: p.mint, name: p.symbol, proceedsSol: proceeds, why });
-    this.d.notify(`[SIMULATION] ${done ? "Vente" : "Vente partielle"} ${p.symbol} : ${sol(proceeds)}\nRaison : ${why}${done ? `\nRésultat : ${signed(pnl)}` : ""}`);
+    this.d.notify(`${this.tag} ${done ? "Vente" : "Vente partielle"} ${p.symbol} : ${sol(proceeds)}\nRaison : ${why}${done ? `\nRésultat : ${signed(pnl)}` : ""}`);
   }
 
   private rollDay() {
@@ -276,7 +417,7 @@ export class Engine {
   status(): string {
     const s = this.state, eq = this.equity(), ps = Object.values(s.positions);
     return [
-      `[SIMULATION] ${s.paused ? "En pause" : s.day.halted ? "Achats bloqués (perte du jour)" : "Actif"}`,
+      `${this.tag} ${s.paused ? "En pause" : s.day.halted ? "Achats bloqués (perte du jour)" : "Actif"}`,
       `Total : ${sol(eq)} (${signed(eq - s.startingSol)} depuis le début, ${signed(eq - s.day.startEquity)} aujourd'hui)`,
       `Positions : ${ps.length}`,
       ...ps.map((p) => `- ${p.symbol} : ${signed(p.realizedSol + p.valueSol - p.costSol)}${p.noRouteSince ? " (invendable)" : ""}`),

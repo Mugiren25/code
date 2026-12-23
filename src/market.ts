@@ -45,17 +45,30 @@ export class Jupiter {
     this.key = key;
     this.limiter = new RateLimiter(key ? 1050 : 2100);
   }
-  private async quote(input: string, output: string, amount: bigint): Promise<bigint> {
-    const host = this.key ? "api.jup.ag" : "lite-api.jup.ag";
-    const q = new URLSearchParams({ inputMint: input, outputMint: output, amount: String(amount), slippageBps: "500" });
+  private get host() { return this.key ? "api.jup.ag" : "lite-api.jup.ag"; }
+  private get headers(): Record<string, string> { return this.key ? { "x-api-key": this.key } : {}; }
+  private async fullQuote(input: string, output: string, amount: bigint, slippageBps: number) {
+    const q = new URLSearchParams({ inputMint: input, outputMint: output, amount: String(amount), slippageBps: String(slippageBps) });
     try {
-      const raw = await fetchJson("Jupiter", `https://${host}/swap/v1/quote?${q}`,
-        { headers: this.key ? { "x-api-key": this.key } : {} }, { limiter: this.limiter });
-      return BigInt(z.object({ outAmount: z.string().regex(/^\d+$/) }).parse(raw).outAmount);
+      const raw = await fetchJson("Jupiter", `https://${this.host}/swap/v1/quote?${q}`, { headers: this.headers }, { limiter: this.limiter });
+      return { raw, out: BigInt(z.object({ outAmount: z.string().regex(/^\d+$/) }).parse(raw).outAmount) };
     } catch (e) {
       if (e instanceof HttpError && NO_ROUTE.test(e.body)) throw new NoRouteError("aucune route de vente");
       throw e;
     }
+  }
+  private async quote(input: string, output: string, amount: bigint) { return (await this.fullQuote(input, output, amount, 500)).out; }
+  /** Transaction prête à signer. Rien n'est envoyé ici. */
+  async swap(side: "buy" | "sell", mint: string, amount: bigint, slippageBps: number, owner: string, maxPriorityLamports: number) {
+    const { raw } = side === "buy" ? await this.fullQuote(WSOL, mint, amount, slippageBps) : await this.fullQuote(mint, WSOL, amount, slippageBps);
+    const r = z.object({ swapTransaction: z.string(), lastValidBlockHeight: z.number() }).parse(await fetchJson("Jupiter swap", `https://${this.host}/swap/v1/swap`, {
+      method: "POST", headers: { "content-type": "application/json", ...this.headers },
+      body: JSON.stringify({
+        quoteResponse: raw, userPublicKey: owner, wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true,
+        prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: maxPriorityLamports, priorityLevel: "high" } },
+      }),
+    }, { limiter: this.limiter }));
+    return { transaction: r.swapTransaction, lastValidBlockHeight: r.lastValidBlockHeight };
   }
   /** Unités brutes de token reçues pour `sol`. */
   buy(mint: string, sol: number) { return this.quote(WSOL, mint, BigInt(Math.round(sol * 1e9))); }

@@ -4,23 +4,35 @@ import { sleep } from "./http.ts";
 import { LiveFeed } from "./live.ts";
 import { getPairs, Jupiter } from "./market.ts";
 import { createNarrative } from "./narrative.ts";
+import { loadReal, REAL_DIR } from "./real.ts";
 import { evaluateSafety, getSafetyFacts } from "./safety.ts";
 import { Rpc, WalletWatcher } from "./solana.ts";
 import { newState, Store } from "./store.ts";
 import { Telegram, type Command } from "./telegram.ts";
+import { Trader } from "./trader.ts";
 
 const log = (text: string) => console.log(`${new Date().toISOString()} ${text}`);
 
 async function main() {
-  const env = loadEnv(), cfg = loadConfig();
-  const store = new Store();
+  const env = loadEnv(), base = loadConfig();
+  // Argent réel seulement avec cette option ET une activation faite à la main (setup-real.ts).
+  const real = process.argv.includes("--real") ? loadReal() : null;
+  const cfg = !real ? base : {
+    ...base,
+    entry: { ...base.entry, positionSol: real.limits.positionSol, maxPositions: real.limits.maxPositions },
+    risk: { maxDailyLossSol: real.limits.maxDailyLossSol },
+  };
+  const store = new Store(real ? REAL_DIR : "data");
   const unlock = store.lock();
   process.on("exit", unlock);
 
   const rpc = new Rpc(env.rpcUrl), jupiter = new Jupiter(env.jupiterKey);
   const telegram = env.telegram ? new Telegram(env.telegram) : null;
   const notify = (text: string) => { log(text); void telegram?.send(text); };
-  const state = store.load() ?? newState(cfg.startingBalanceSol, Date.now());
+  const trader = real ? new Trader(rpc, jupiter, real.wallet, { maxBuySol: real.limits.positionSol }) : null;
+  const balance = trader ? await trader.solBalance() : cfg.startingBalanceSol;
+  if (real && balance > real.limits.maxWalletSol) throw new Error(`Le wallet du bot contient ${balance.toFixed(3)} SOL, plus que la limite de ${real.limits.maxWalletSol} SOL. Retire l'excédent dans Phantom.`);
+  const state = store.load() ?? newState(balance, Date.now());
   const engine = new Engine(cfg, state, {
     getPairs,
     checkSafety: async (mint, pairs) => evaluateSafety(await getSafetyFacts(rpc, mint, pairs), cfg.safety),
@@ -29,7 +41,13 @@ async function main() {
     quoteSell: (m, r) => jupiter.sell(m, r),
     save: (s) => store.save(s), journal: (e) => store.journal(e),
     notify, log, now: Date.now,
+    ...(trader && real ? { live: {
+      reserveSol: real.limits.reserveSol,
+      buy: (m, s) => trader.buy(m, s), sell: (m, r, f) => trader.sell(m, r, f),
+      balance: (m) => trader.balance(m), solBalance: () => trader.solBalance(),
+    } } : {}),
   });
+  await engine.recover();
 
   let stopping = false;
   const stop = () => { if (stopping) process.exit(1); stopping = true; log("Arrêt en cours..."); };
@@ -43,7 +61,7 @@ async function main() {
     notify(engine.status());
   };
   void telegram?.listen(onCommand, () => stopping);
-  notify(`${engine.status()}\n${cfg.wallets.length} wallets suivis. Aucun argent réel n'est engagé.`);
+  notify(`${engine.status()}\n${cfg.wallets.length} wallets suivis. ${real ? `ARGENT RÉEL, wallet ${real.wallet.address}` : "Aucun argent réel n'est engagé."}`);
 
   const loop = async (name: string, seconds: number, run: () => Promise<void>) => {
     while (!stopping) {
@@ -81,7 +99,7 @@ async function main() {
     loop("Arrêt d'urgence", 1, async () => {
       if (store.takeStopFile()) await engine.panic();
     }),
-    (async () => { while (!stopping) await sleep(500); live.stop(); store.save(state); process.exit(0); })(),
+    (async () => { while (!stopping) await sleep(500); live.stop(); await engine.close(); store.save(state); process.exit(0); })(),
     // Chaque wallet a sa boucle : un wallet en erreur ne bloque pas les autres.
     ...cfg.wallets.map((w) => follow(w.address, w.label)),
   ]);

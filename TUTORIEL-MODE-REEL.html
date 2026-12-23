@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Passer le bot en argent réel</title>
+<style>
+:root{color-scheme:light dark;--fg:#1c2024;--bg:#fff;--mut:#5b6570;--line:#d9dee3;--red:#b3261e;--redbg:#fdecea;--acc:#0b6b57}
+@media(prefers-color-scheme:dark){:root{--fg:#e8eaed;--bg:#15181b;--mut:#a3acb5;--line:#343b42;--red:#ff9a91;--redbg:#3a1c1a;--acc:#6fd6bd}}
+body{font:17px/1.6 system-ui,sans-serif;color:var(--fg);background:var(--bg);max-width:44rem;margin:0 auto;padding:2rem 1.2rem 4rem}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 .5rem}h2{font-size:1.3rem;margin:2.5rem 0 .6rem;padding-top:1.2rem;border-top:1px solid var(--line)}
+li{margin:.45rem 0}.stop{background:var(--redbg);color:var(--red);padding:.9rem 1.1rem;border-radius:8px}.stop b{color:inherit}
+kbd{font:600 .9em ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:5px;padding:.1em .4em;white-space:nowrap}
+.check{list-style:none;padding:0}.check li::before{content:"☐ ";color:var(--acc);font-size:1.2em}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.5rem .6rem .5rem 0;border-bottom:1px solid var(--line);vertical-align:top}
+.mut{color:var(--mut)}@media print{body{padding:0}h2{break-after:avoid}}
+</style></head><body>
+<h1>Passer le bot en argent réel</h1>
+<p class="mut">À garder pour plus tard. Tant que tu ne fais pas ces étapes, le bot reste en simulation.</p>
+<p class="stop"><b>Tu peux perdre tout ce que tu mets dans ce wallet.</b> Un memecoin peut s'effondrer d'un coup, et le stop-loss ne pourra alors pas te sauver. N'y mets que ce que tu acceptes de perdre en entier.</p>
+
+<h2>1. Vérifie que c'est le bon moment</h2>
+<p>Ouvre <b>2 Resultats</b>. Continue seulement si tout est coché :</p>
+<ul class="check">
+<li>Au moins 100 trades terminés</li><li>Au moins 2 semaines de simulation</li>
+<li>Un résultat total positif, même sans tes 3 meilleurs trades</li>
+<li>Windows à jour, antivirus actif, aucun logiciel piraté sur ce PC</li></ul>
+
+<h2>2. Crée le wallet du bot</h2>
+<ol>
+<li>Tape toi-même <b>phantom.com</b> dans ton navigateur et installe l'extension Phantom. Ne passe pas par une publicité ou un lien reçu : il existe de fausses versions.</li>
+<li>Choisis de créer un <b>nouveau wallet avec une phrase de récupération</b>. Ne prends pas l'option e-mail, Google ou Apple : Phantom ne permet pas d'en sortir la clé privée dont le bot a besoin.</li>
+<li>Écris la phrase de récupération <b>sur papier</b>, dans l'ordre. Pas de photo, pas de fichier, pas de cloud.</li>
+<li>Choisis un mot de passe solide et nomme le compte <b>Bot</b>.</li></ol>
+<p>Tu as déjà Phantom avec ton argent dessus ? Ajoute un <b>nouveau compte</b> et nomme-le <b>Bot</b>. N'utilise jamais ton compte principal.</p>
+
+<h2>3. Envoie une petite somme</h2>
+<ol>
+<li>Dans Phantom, compte <b>Bot</b>, clique sur <b>Recevoir</b> et copie l'adresse <b>Solana</b>.</li>
+<li>Envoie d'abord <b>0,01 SOL</b> et attends qu'il arrive.</li>
+<li>Envoie ensuite le reste. <b>0,5 SOL</b> suffit pour commencer. Au-dessus de <b>1 SOL</b>, le bot refuse de démarrer.</li></ol>
+
+<h2>4. Copie la clé privée</h2>
+<ol>
+<li>Dans l'extension : clique sur ton <b>profil</b>, puis <b>Paramètres</b> (Settings), <b>Gérer les comptes</b> (Manage Accounts), et choisis <b>Bot</b>.</li>
+<li>Clique sur <b>Afficher la clé privée</b> (Show Private Key), réseau <b>Solana</b>, et copie-la.</li>
+<li>Passe tout de suite à l'étape 5.</li></ol>
+<p class="stop"><b>Cette clé donne tout l'argent du compte à celui qui la voit.</b> Ne l'envoie à personne : ni à Claude, ni au « support », ni sur Discord ou Telegram. Ne la prends pas en photo.</p>
+
+<h2>5. Active le mode réel</h2>
+<ol>
+<li>Sur ton bureau : <b>Bot memecoin</b>, puis <b>Plus tard - argent reel</b>, puis <b>1 Activer le mode reel</b>.</li>
+<li>Le programme affiche ta simulation. S'il te déconseille de continuer, écoute-le.</li>
+<li>Colle la clé avec un clic droit, puis <kbd>Entrée</kbd>. Rien ne s'affiche, c'est normal.</li>
+<li>Vérifie que l'adresse affichée est celle du compte <b>Bot</b>.</li>
+<li>Tape <kbd>ARGENT REEL</kbd>, puis <kbd>Entrée</kbd>.</li>
+<li>Copie n'importe quel autre texte pour enlever la clé du presse-papiers. Si l'historique du presse-papiers est actif (<kbd>Windows + V</kbd>), efface-la aussi là.</li></ol>
+<p>La clé est enregistrée dans un fichier de ton PC, sans chiffrement. C'est pour ça qu'il faut un PC sain et une petite somme.</p>
+
+<h2>6. Démarre et surveille</h2>
+<ol>
+<li>Ferme la fenêtre de la simulation.</li>
+<li>Lance <b>2 Demarrer en ARGENT REEL</b>. La fenêtre doit afficher <b>[RÉEL]</b> et l'adresse de ton wallet.</li>
+<li><b>Reste devant pour le premier achat et la première vente.</b> Compare-les avec ce que tu vois dans Phantom. Si quelque chose ne colle pas, lance l'arrêt d'urgence.</li>
+<li>Garde les petites mises 1 à 2 semaines et compare avec la simulation avant d'augmenter.</li></ol>
+<table><tr><th>Limite de départ</th><th>Valeur</th></tr>
+<tr><td>Mise par achat</td><td>0,05 SOL sans clé Claude. Avec la clé : 0,1 SOL si la narrative est bien notée, 0,05 sinon</td></tr>
+<tr><td>Positions en même temps</td><td>2</td></tr>
+<tr><td>Perte du jour qui bloque les achats</td><td>0,15 SOL. La perte finale peut être plus grande si une position ouverte s'effondre</td></tr>
+<tr><td>Maximum dans le wallet</td><td>1 SOL</td></tr></table>
+<p class="mut">Chaque nouveau token immobilise aussi environ 0,002 SOL de frais de compte.</p>
+
+<h2>En cas de problème</h2>
+<ul>
+<li><b>Tout arrêter :</b> <b>3 Tout vendre et pause</b>, avec la fenêtre du bot ouverte. Laisse-la ouverte jusqu'à ce que tout soit vendu.</li>
+<li><b>Le bot ou le PC ne marche plus :</b> ouvre Phantom et vends toi-même les tokens. Bot éteint, rien n'est surveillé.</li>
+<li><b>Ajouter ou retirer des SOL :</b> ferme d'abord la fenêtre du bot.</li>
+<li><b>Tu penses que la clé a été vue :</b> envoie tout de suite les SOL vers un autre wallet et n'utilise plus celui-ci.</li>
+<li><b>Désactiver le mode réel :</b> ferme le bot, relance <b>1 Activer le mode reel</b> et tape <kbd>SUPPRIMER</kbd>.</li>
+<li><b>Des tokens inconnus arrivent dans le wallet :</b> c'est souvent une arnaque. N'y touche pas.</li></ul>
+<p class="mut">Garde l'historique de tes trades : tes gains peuvent être à déclarer aux impôts.</p>
+</body></html>

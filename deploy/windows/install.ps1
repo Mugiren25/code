@@ -33,9 +33,10 @@ try {
   if (-not (Test-Path "$app/config.json") -and -not (Test-Path "$src/config.json")) {
     throw "config.json est absent. Il est dans le zip envoyé par Claude, pas sur GitHub."
   }
-  $lock = "$app/data/bot.lock"
-  if ((Test-Path $lock) -and ((Get-Date) - (Get-Item $lock).LastWriteTime).TotalSeconds -lt 60) {
-    throw "Le bot tourne encore. Ferme sa fenêtre, attends une minute, puis relance l'installation."
+  foreach ($lock in "$app/data/bot.lock", "$app/data-live/bot.lock") {
+    if ((Test-Path $lock) -and ((Get-Date) - (Get-Item $lock).LastWriteTime).TotalSeconds -lt 60) {
+      throw "Le bot tourne encore. Ferme sa fenêtre, attends une minute, puis relance l'installation."
+    }
   }
   New-Item -ItemType Directory -Force $app, "$app/data" | Out-Null
 
@@ -90,12 +91,15 @@ try {
 
   try {
     $folder = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Bot memecoin'
-    New-Item -ItemType Directory -Force $folder | Out-Null
+    $later = Join-Path $folder 'Plus tard - argent reel'
+    New-Item -ItemType Directory -Force $folder, $later | Out-Null
     $shell = New-Object -ComObject WScript.Shell
-    foreach ($s in @(@('1 Demarrer le bot', 'start'), @('2 Resultats', 'report'), @('3 Tout vendre et pause', 'panic'), @('4 Reprendre les achats', 'resume'), @('5 Tester les services', 'check'))) {
+    foreach ($s in @(@('1 Demarrer le bot', 'start'), @('2 Resultats', 'report'), @('3 Tout vendre et pause', 'panic'), @('4 Reprendre les achats', 'resume'), @('5 Tester les services', 'check'),
+        @('Plus tard - argent reel\1 Activer le mode reel', 'setup-real'), @('Plus tard - argent reel\2 Demarrer en ARGENT REEL', 'start-real'), @('Plus tard - argent reel\3 Reprendre les achats reels', 'resume-real'))) {
       $l = $shell.CreateShortcut((Join-Path $folder "$($s[0]).lnk"))
       $l.TargetPath = Join-Path $app 'run.bat'; $l.Arguments = $s[1]; $l.WorkingDirectory = $app; $l.Save()
     }
+    if (Test-Path "$src/TUTORIEL-MODE-REEL.html") { Copy-Item "$src/TUTORIEL-MODE-REEL.html" $later -Force }
     Write-Host "`nInstallé. Ouvre le dossier 'Bot memecoin' sur ton bureau, puis '1 Demarrer le bot'." -ForegroundColor Green
   } catch {
     Write-Host "`nInstallé, mais sans raccourcis. Pour démarrer : $app\run.bat" -ForegroundColor Yellow
