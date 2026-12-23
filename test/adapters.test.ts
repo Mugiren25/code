@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -106,6 +106,14 @@ test("état : relu à l'identique, erreur claire si corrompu", () => {
   s.save(st); assert.deepEqual(s.load(), st);
   writeFileSync(join(dir, "state.json"), "{");
   assert.throws(() => s.load(), /illisible/);
+});
+
+test("verrou : refuse un bot actif, ignore un verrou abandonné", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bot-")), p = join(dir, "bot.lock"), s = new Store(dir);
+  writeFileSync(p, String(process.ppid));
+  assert.throws(() => s.lock(), /tourne déjà/);
+  utimesSync(p, new Date(0), new Date(0));
+  s.lock()();
 });
 
 test("Telegram : seul le chat configuré, pas de vieux messages", () => {

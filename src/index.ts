@@ -35,6 +35,7 @@ async function main() {
   const stop = () => { if (stopping) process.exit(1); stopping = true; log("Arrêt en cours..."); };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
+  process.on("SIGHUP", stop); // fenêtre fermée sous Windows
 
   const onCommand = async (c: Command) => {
     if (c === "panic") return engine.panic();

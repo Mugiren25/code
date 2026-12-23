@@ -1,0 +1,106 @@
+﻿# Installe ou met a jour le bot pour l'utilisateur courant, sans droits administrateur.
+# Garde .env, config.json et data s'ils existent deja.
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+$src = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$app = Join-Path $env:LOCALAPPDATA 'memecoin-bot'
+$nodeDir = Join-Path $app 'node'
+$node = Join-Path $nodeDir 'node.exe'
+$envFile = Join-Path $app '.env'
+
+function Ask([string]$question) {
+  $v = Read-Host $question
+  if ($null -eq $v) { return '' }
+  return ($v -replace '[\s"\p{C}]', '')
+}
+function Ask-Rpc {
+  while ($true) {
+    $v = Ask 'Colle ton adresse RPC Solana (https://...), ou Entrée pour quitter'
+    if ($v -eq '') { throw "Installation arrêtée. Relance ce fichier quand tu auras ton adresse RPC." }
+    if ($v -match '^https://\S+\.\S+') { return $v }
+    Write-Host "L'adresse doit commencer par https://" -ForegroundColor Yellow
+  }
+}
+function Write-Text([string]$path, [string]$text) {
+  [IO.File]::WriteAllText($path, $text, (New-Object Text.UTF8Encoding $false))
+}
+
+try {
+  Write-Host "`nBot memecoin : SIMULATION, aucun argent réel, aucune clé de wallet.`n" -ForegroundColor Cyan
+  if (-not (Test-Path "$app/config.json") -and -not (Test-Path "$src/config.json")) {
+    throw "config.json est absent. Il est dans le zip envoyé par Claude, pas sur GitHub."
+  }
+  $lock = "$app/data/bot.lock"
+  if ((Test-Path $lock) -and ((Get-Date) - (Get-Item $lock).LastWriteTime).TotalSeconds -lt 60) {
+    throw "Le bot tourne encore. Ferme sa fenêtre, attends une minute, puis relance l'installation."
+  }
+  New-Item -ItemType Directory -Force $app, "$app/data" | Out-Null
+
+  Write-Host '1/4 Node.js (site officiel, somme de contrôle vérifiée)'
+  if (-not (Test-Path $node)) {
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' }
+    $base = 'https://nodejs.org/dist/latest-v22.x'
+    $tmp = Join-Path $app 'tmp'
+    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    New-Item -ItemType Directory $tmp | Out-Null
+    Invoke-WebRequest -UseBasicParsing "$base/SHASUMS256.txt" -OutFile "$tmp/sums.txt"
+    $m = [regex]::Match([IO.File]::ReadAllText("$tmp/sums.txt"), "([0-9a-f]{64})\s+(node-v22[\d.]+-win-$arch)\.zip")
+    if (-not $m.Success) { throw 'Version de Node introuvable.' }
+    Invoke-WebRequest -UseBasicParsing "$base/$($m.Groups[2].Value).zip" -OutFile "$tmp/node.zip"
+    if ((Get-FileHash "$tmp/node.zip" -Algorithm SHA256).Hash -ne $m.Groups[1].Value) { throw 'Téléchargement de Node corrompu. Relance l''installation.' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory("$tmp/node.zip", "$tmp/x")
+    if (Test-Path $nodeDir) { Remove-Item $nodeDir -Recurse -Force }
+    Move-Item "$tmp/x/$($m.Groups[2].Value)" $nodeDir
+    Remove-Item $tmp -Recurse -Force
+  }
+
+  Write-Host '2/4 Fichiers du bot'
+  if (Test-Path "$app/src") { Remove-Item "$app/src" -Recurse -Force }
+  Copy-Item "$src/src" "$app/src" -Recurse
+  Copy-Item "$src/package.json", "$src/package-lock.json", "$src/config.example.json", "$src/deploy/windows/start.ps1", "$src/deploy/windows/run.bat" $app -Force
+  if (-not (Test-Path "$app/config.json")) { Copy-Item "$src/config.json" "$app/config.json" }
+  Set-Location $app
+  $env:PATH = $nodeDir + [IO.Path]::PathSeparator + $env:PATH
+  & $node "$nodeDir/node_modules/npm/bin/npm-cli.js" ci --omit=dev --ignore-scripts --no-audit --no-fund --silent
+  if ($LASTEXITCODE -ne 0) { throw 'Le téléchargement des dépendances a échoué. Vérifie ta connexion et relance.' }
+
+  Write-Host '3/4 Clés (elles restent sur ton ordinateur)'
+  if (-not (Test-Path $envFile)) {
+    $rpc = Ask-Rpc
+    $claude = Ask 'Clé Claude pour noter les narratives (Entrée pour passer)'
+    $tg = Ask 'Token du bot Telegram (Entrée pour passer)'
+    $chat = ''
+    if ($tg) { $chat = Ask 'Identifiant de ton chat Telegram'; if (-not $chat) { $tg = '' } }
+    Write-Text $envFile "SOLANA_RPC_URL=`"$rpc`"`nANTHROPIC_API_KEY=`"$claude`"`nJUPITER_API_KEY=`"`"`nTELEGRAM_BOT_TOKEN=`"$tg`"`nTELEGRAM_CHAT_ID=`"$chat`"`n"
+  } else { Write-Host '    Clés déjà enregistrées, je les garde.' }
+
+  Write-Host '4/4 Test des services'
+  while ($true) {
+    & $node src/check.ts
+    if ($LASTEXITCODE -eq 0) { break }
+    Write-Host "`nUn service ne répond pas (ligne ÉCHEC). Si c'est la ligne RPC, colle une autre adresse." -ForegroundColor Yellow
+    $rpc = Ask-Rpc
+    $lines = [IO.File]::ReadAllLines($envFile) | ForEach-Object { if ($_ -like 'SOLANA_RPC_URL=*') { "SOLANA_RPC_URL=`"$rpc`"" } else { $_ } }
+    Write-Text $envFile (($lines -join "`n") + "`n")
+  }
+
+  try {
+    $folder = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Bot memecoin'
+    New-Item -ItemType Directory -Force $folder | Out-Null
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($s in @(@('1 Demarrer le bot', 'start'), @('2 Resultats', 'report'), @('3 Tout vendre et pause', 'panic'), @('4 Reprendre les achats', 'resume'), @('5 Tester les services', 'check'))) {
+      $l = $shell.CreateShortcut((Join-Path $folder "$($s[0]).lnk"))
+      $l.TargetPath = Join-Path $app 'run.bat'; $l.Arguments = $s[1]; $l.WorkingDirectory = $app; $l.Save()
+    }
+    Write-Host "`nInstallé. Ouvre le dossier 'Bot memecoin' sur ton bureau, puis '1 Demarrer le bot'." -ForegroundColor Green
+  } catch {
+    Write-Host "`nInstallé, mais sans raccourcis. Pour démarrer : $app\run.bat" -ForegroundColor Yellow
+  }
+} catch {
+  Write-Host "`nERREUR : $($_.Exception.Message)" -ForegroundColor Red
+  exit 1
+}

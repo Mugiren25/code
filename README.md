@@ -23,6 +23,9 @@ npm start
 
 Après `npm run panic` sans Telegram, pour reprendre : arrête le bot, mets `"paused": false` dans `data/state.json`, relance.
 
+## Sur Windows, sans ligne de commande
+Extrais le zip, puis double-clique sur `INSTALLER-WINDOWS.bat`. Il installe tout dans `%LOCALAPPDATA%\memecoin-bot`, sans droits administrateur, et crée un dossier `Bot memecoin` sur le bureau.
+
 ## Sur un serveur (24h/24)
 Ubuntu 22.04 ou plus récent, 1 Go de mémoire. Depuis le dossier dézippé, qui contient `config.json` :
 

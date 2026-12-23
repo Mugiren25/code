@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { State } from "./types.ts";
 
@@ -35,7 +35,13 @@ export class Store {
   /** Écrit à côté puis renomme : une coupure ne laisse jamais un fichier à moitié écrit. */
   save(state: State) {
     writeFileSync(this.statePath + ".tmp", JSON.stringify(state, null, 2));
-    renameSync(this.statePath + ".tmp", this.statePath);
+    for (let attempt = 0; ; attempt++) {
+      try { return renameSync(this.statePath + ".tmp", this.statePath); }
+      catch (e) { // sous Windows, un antivirus peut tenir le fichier un court instant
+        if (attempt >= 5) throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      }
+    }
   }
 
   journal(entry: object) { appendFileSync(this.journalPath, JSON.stringify(entry) + "\n"); }
@@ -53,11 +59,15 @@ export class Store {
     const p = join(this.dir, "bot.lock");
     if (existsSync(p)) {
       const pid = Number(readFileSync(p, "utf8"));
-      if (pid && pid !== process.pid && isAlive(pid)) throw new Error(`Le bot tourne déjà (processus ${pid}).`);
+      // Après une coupure, le numéro de processus peut servir à un autre programme : le bot actif rafraîchit son verrou.
+      const fresh = Date.now() - statSync(p).mtimeMs < 60_000;
+      if (fresh && pid && pid !== process.pid && isAlive(pid)) throw new Error(`Le bot tourne déjà (processus ${pid}).`);
       rmSync(p);
     }
     writeFileSync(p, String(process.pid), { flag: "wx" });
-    return () => rmSync(p, { force: true });
+    const beat = setInterval(() => { try { utimesSync(p, new Date(), new Date()); } catch { /* réessaie au prochain passage */ } }, 15_000);
+    beat.unref();
+    return () => { clearInterval(beat); rmSync(p, { force: true }); };
   }
 }
 
