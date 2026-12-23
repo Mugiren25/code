@@ -10,8 +10,10 @@ import { Rpc, WalletWatcher } from "./solana.ts";
 import { newState, Store } from "./store.ts";
 import { Telegram, type Command } from "./telegram.ts";
 import { Trader } from "./trader.ts";
+import { Board, serve } from "./web.ts";
 
-const log = (text: string) => console.log(`${new Date().toISOString()} ${text}`);
+let board: Board | null = null;
+const log = (text: string) => { console.log(`${new Date().toISOString()} ${text}`); board?.log(text); };
 
 async function main() {
   const env = loadEnv(), base = loadConfig();
@@ -25,6 +27,7 @@ async function main() {
   const store = new Store(real ? REAL_DIR : "data");
   const unlock = store.lock();
   process.on("exit", unlock);
+  const screen = board = new Board(store.journalPath);
 
   const rpc = new Rpc(env.rpcUrl), jupiter = new Jupiter(env.jupiterKey);
   const telegram = env.telegram ? new Telegram(env.telegram) : null;
@@ -39,7 +42,7 @@ async function main() {
     narrative: env.anthropicKey ? createNarrative(env.anthropicKey, cfg.narrative) : null,
     quoteBuy: (m, s) => jupiter.buy(m, s),
     quoteSell: (m, r) => jupiter.sell(m, r),
-    save: (s) => store.save(s), journal: (e) => store.journal(e),
+    save: (s) => store.save(s), journal: (e) => { store.journal(e); screen.journal(e); },
     notify, log, now: Date.now,
     ...(trader && real ? { live: {
       reserveSol: real.limits.reserveSol,
@@ -75,6 +78,11 @@ async function main() {
   const active = new Set<string>();
   const live = new LiveFeed(env.rpcUrl, cfg.wallets.map((w) => w.address), (w) => { active.add(w); wake.get(w)?.(); });
   live.start();
+  // Un port par mode : la simulation et le réel ne peuvent pas être confondus.
+  const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected), (a) => {
+    log(`Demande depuis le tableau de bord : ${{ pause: "pause", resume: "reprise", panic: "tout vendre" }[a]}`);
+    void onCommand(a).catch((e) => log((e as Error).message));
+  }, log);
 
   const follow = async (address: string, label: string) => {
     while (!stopping) {
@@ -99,7 +107,7 @@ async function main() {
     loop("Arrêt d'urgence", 1, async () => {
       if (store.takeStopFile()) await engine.panic();
     }),
-    (async () => { while (!stopping) await sleep(500); live.stop(); await engine.close(); store.save(state); process.exit(0); })(),
+    (async () => { while (!stopping) await sleep(500); live.stop(); web.close(); web.closeAllConnections(); await engine.close(); store.save(state); process.exit(0); })(),
     // Chaque wallet a sa boucle : un wallet en erreur ne bloque pas les autres.
     ...cfg.wallets.map((w) => follow(w.address, w.label)),
   ]);

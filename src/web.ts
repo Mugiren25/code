@@ -1,0 +1,89 @@
+/** Tableau de bord local : http://127.0.0.1, visible seulement depuis cet ordinateur. */
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import { join } from "node:path";
+import type { Config } from "./config.ts";
+import type { Engine } from "./engine.ts";
+import type { Entry } from "./report.ts";
+
+export type Action = "pause" | "resume" | "panic";
+export interface JournalEntry extends Entry { mint?: string; name?: string; proceedsSol?: number; reason?: string }
+
+/** Garde en mémoire ce que la page affiche. */
+export class Board {
+  private entries: JournalEntry[] = [];
+  private feed: { at: number; text: string }[] = [];
+  constructor(journalPath: string) {
+    if (!existsSync(journalPath)) return;
+    for (const line of readFileSync(journalPath, "utf8").split("\n")) {
+      try { if (line) this.entries.push(JSON.parse(line)); } catch { /* ligne coupée par un arrêt brutal */ }
+    }
+  }
+  journal(entry: object) { this.entries.push(entry as JournalEntry); }
+  log(text: string, at = Date.now()) { this.feed.unshift({ at, text }); this.feed.length = Math.min(this.feed.length, 80); }
+
+  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean) {
+    const s = engine.state, now = Date.now(), since = now - cfg.entry.windowMinutes * 60_000;
+    const label = new Map(cfg.wallets.map((w) => [w.address, w.label]));
+    const names = (list: string[]) => list.map((w) => label.get(w) ?? w.slice(0, 4));
+    const closes = this.entries.filter((e) => e.type === "close" && e.pnlSol !== undefined);
+    let total = 0;
+    const curve = closes.map((e) => ({ at: e.at ?? 0, name: e.name ?? "", pnl: e.pnlSol!, total: (total += e.pnlSol!) }));
+    return {
+      now, real, live, paused: s.paused, halted: s.day.halted,
+      equity: engine.equity(), cash: s.cashSol, startingSol: s.startingSol, today: engine.equity() - s.day.startEquity,
+      wallets: cfg.wallets.length, minWallets: cfg.entry.minWallets, windowMinutes: cfg.entry.windowMinutes, maxPositions: cfg.entry.maxPositions,
+      positions: Object.values(s.positions).map((p) => ({
+        mint: p.mint, name: p.symbol, openedAt: p.openedAt, cost: p.costSol, pnl: p.realizedSol + p.valueSol - p.costSol,
+        buyers: names(p.buyers), stuck: p.noRouteSince !== null,
+      })),
+      watching: Object.entries(s.signals).filter(([m]) => !s.positions[m])
+        .map(([mint, list]) => { const l = list.filter((x) => x.at >= since); return { mint, buyers: names(l.map((x) => x.wallet)), at: Math.max(0, ...l.map((x) => x.at)) }; })
+        .filter((w) => w.buyers.length).sort((a, b) => b.buyers.length - a.buyers.length || b.at - a.at).slice(0, 8),
+      closed: closes.length, won: closes.filter((e) => e.pnlSol! > 0).length, curve: curve.slice(-500),
+      trades: closes.slice(-50).reverse().map((e) => ({ at: e.at, mint: e.mint, name: e.name, cost: e.costSol, pnl: e.pnlSol, why: e.why })),
+      rejected: this.entries.reduce((n, e) => n + (e.type === "reject" ? 1 : 0), 0),
+      rejects: this.entries.filter((e) => e.type === "reject").slice(-12).reverse().map((e) => ({ at: e.at, mint: e.mint, name: e.name, why: e.why })),
+      feed: this.feed.slice(0, 30),
+    };
+  }
+}
+
+/** Refuse les requêtes d'un site web qui essaierait de piloter le bot depuis le navigateur. */
+export function allowed(req: Pick<IncomingMessage, "headers" | "method">, port: number): boolean {
+  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  if (!hosts.includes(req.headers.host ?? "")) return false;
+  if (req.method === "GET") return true;
+  return req.headers["x-bot"] === "1" && hosts.some((h) => req.headers.origin === `http://${h}`);
+}
+
+const ACTIONS = new Set(["pause", "resume", "panic"]);
+
+export function serve(port: number, snapshot: () => object, act: (a: Action) => void, log: (t: string) => void): Server {
+  const server = createServer((req, res) => {
+    const send = (code: number, type: string, body: string) => {
+      res.writeHead(code, {
+        "content-type": `${type}; charset=utf-8`, "cache-control": "no-store", "x-frame-options": "DENY", "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+      });
+      res.end(body);
+    };
+    try {
+      if (!allowed(req, (server.address() as { port: number }).port)) return send(403, "text/plain", "Refusé");
+      if (req.method === "GET" && req.url === "/") return send(200, "text/html", readFileSync(join(import.meta.dirname, "dashboard.html"), "utf8"));
+      if (req.method === "GET" && req.url === "/state") return send(200, "application/json", JSON.stringify(snapshot()));
+      const action = req.url?.slice(1) ?? "";
+      if (req.method === "POST" && ACTIONS.has(action)) { act(action as Action); return send(200, "application/json", "{}"); }
+      send(404, "text/plain", "Introuvable");
+    } catch (e) { log(`Tableau de bord : ${(e as Error).message}`); if (!res.headersSent) send(500, "text/plain", "Erreur"); }
+  });
+  // Sans tableau de bord, le bot continue de fonctionner.
+  server.on("error", (e: NodeJS.ErrnoException) => log(`Tableau de bord indisponible (${e.code}). Le bot continue sans lui.`));
+  server.listen(port, "127.0.0.1", () => {
+    const url = `http://127.0.0.1:${port}`;
+    log(`Tableau de bord : ${url}`);
+    if (process.env.BOT_OPEN === "1" && process.platform === "win32") execFile("explorer.exe", [url], () => {});
+  });
+  return server;
+}
