@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bot memecoin</title>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PolarTrade</title>
 <style>
 :root{color-scheme:dark;--bg:#0d0807;--up:#17100d;--line:#33261f;--ink:#fff6ee;--mut:#a8978c;--amb:#ffb938;--good:#2fd6a3;--bad:#ff6b74;--deep:#120c0a;--grid:#2a1f19}
 body[data-style=bureau]{--bg:#ff5fa8;--up:#120a12;--deep:#1d111d;--line:#3d2438;--grid:#33202f;--mut:#c0a3b8;--amb:#ff8ac2;--ink:#fff3fa}
@@ -50,6 +50,7 @@ body[data-style=bureau]{--areas:"hub hub hub hub hub hub" "scene scene scene sce
 body[data-style=radar]{--areas:"scene scene scene scene wal wal" "scene scene scene scene watch watch" "live live live live pos pos" "hub hub hub hub hub hub" "chart chart chart chart stats stats" "rules rules feed feed trades trades" "rules rules rej rej trades trades"}
 body[data-style=fusees]{--areas:"scene scene scene scene scene scene" "live live live live pos pos" "live live live live watch watch" "hub hub hub hub hub hub" "chart chart chart chart stats stats" "rules rules wal wal trades trades" "feed feed feed rej rej rej"}
 body:not([data-style=robot]) #hub{display:grid;height:auto;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}body:not([data-style=robot]) :is(#core,#lines){display:none}body:not([data-style=robot]) .side{display:contents}body:not([data-style=robot]) .side .ag{margin:0!important}
+#logo svg{display:block;height:38px;width:auto;max-width:100%;overflow:visible;margin-bottom:6px;filter:drop-shadow(0 0 7px color-mix(in srgb,var(--good) 55%,transparent))}#logo .gh{opacity:0;animation:gh 7s steps(1) infinite}#logo .g2{animation-name:gh2}#logo .cur{animation:cur 1.1s steps(1) infinite}@keyframes gh{0%,93%,100%{opacity:0;transform:none}94%{opacity:.85;transform:translate(-0.64px,0.12px)}95.5%{opacity:.7;transform:translate(0.48px,-0.12px)}97%{opacity:.8;transform:translate(-0.32px,0.00px)}98%{opacity:0}}@keyframes gh2{0%,93%,100%{opacity:0;transform:none}94%{opacity:.85;transform:translate(0.64px,-0.12px)}95.5%{opacity:.7;transform:translate(-0.48px,0.12px)}97%{opacity:.8;transform:translate(0.32px,0.00px)}98%{opacity:0}}@keyframes cur{50%{opacity:0}}
 body[data-style=bureau] header{background:var(--up);border:1px solid var(--line);border-radius:12px;padding:12px 18px}body[data-style=bureau] :is(.panel,header,#ticker a){border-color:#120a12;border-radius:4px}body[data-style=bureau] .ag{border-radius:4px}
 body[data-style=bureau] .ag::after{content:"";grid-column:1/-1;height:5px;margin-top:8px;background:linear-gradient(90deg,var(--c) var(--v,0%),var(--line) 0)}
 .p-chart #cbox{flex:1;min-height:250px;height:auto}.p-chart #chart{position:absolute;inset:0}
@@ -78,7 +79,7 @@ dl{margin:0;display:grid;grid-template-columns:1fr auto}dl>*{margin:0;padding:7p
 </style></head><body>
 <div id="off" hidden>Le bot ne répond plus. Rien n'est surveillé : relance « 1 Demarrer le bot ».</div>
 <div id="money" hidden></div>
-<div class="w"><header><div class="id"><h1>Bot memecoin</h1><p><span id="mode"></span><span id="state" role="status"></span></p></div>
+<div class="w"><header><div class="id"><h1 id="logo" aria-label="PolarTrade"></h1><p><span id="mode"></span><span id="state" role="status"></span></p></div>
 <div class="btns"><button id="pause"></button><button id="panic">Tout vendre</button></div>
 <div id="bal"><div id="eq"></div><div id="day"></div></div></header>
 <div class="bar"><div id="styles" role="group" aria-label="Style de la page"></div><div id="ticker"></div></div>
@@ -130,6 +131,12 @@ const fill=(id,list,make,empty)=>{if($(id).contains(document.activeElement)&&doc
 const row=(title,right,cls,sub,subRight,extra,btn)=>{const d=el('div','row',el('b','',title),el('span','r '+cls,right),el('p','',sub));d.append(el('p','r',subRight||''));if(extra){const p=el('p','',extra);p.style.gridColumn='1/-1';d.append(p)}if(btn)d.append(btn);return d};
 const NS='http://www.w3.org/2000/svg';
 const put=(svg,t,a,text)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(text)e.textContent=text;svg.append(e);return e};
+// Nom du bot, en lettres de pixels façon terminal. Chaque ligne d'une lettre est un nombre de 5 bits.
+const PIX={P:[30,17,17,30,16,16,16],O:[14,17,17,17,17,17,14],L:[16,16,16,16,16,16,31],A:[14,17,17,31,17,17,17],R:[30,17,17,30,20,18,17],T:[31,4,4,4,4,4,4],D:[30,17,17,17,17,17,30],E:[31,16,16,30,16,16,31],'>':[16,8,4,2,4,8,16]};
+const pixels=(text,x0=0)=>{let d='',x=x0;for(const c of text){if(c===' '){x+=4;continue}PIX[c].forEach((row,y)=>{for(let i=0;i<5;i++)if(row>>(4-i)&1)d+=`M${x+i+.06} ${y+.06}h.88v.88h-.88Z`});x+=6}return [d,x]};
+{const s=document.createElementNS(NS,'svg'),[a,x1]=pixels('>'),[b,x2]=pixels('POLAR',x1+3),[c,x3]=pixels('TRADE',x2);s.setAttribute('viewBox',`0 0 ${x3+5} 7`);s.setAttribute('aria-hidden','true');
+put(s,'path',{d:b+c,fill:'#ff3b6b',class:'gh'});put(s,'path',{d:b+c,fill:'#38c8ff',class:'gh g2'});put(s,'path',{d:a,style:'fill:var(--mut)'});put(s,'path',{d:b,fill:'#f4f6fb'});put(s,'path',{d:c,style:'fill:var(--good)'});put(s,'path',{d:`M${x3+.5} 0h4v7h-4Z`,style:'fill:var(--good)',class:'cur'});$('logo').append(s)}
+function pixelName(g,x,y,k){const [b,n]=pixels('POLAR'),[c,m]=pixels('TRADE',n),B=new Path2D(b),C=new Path2D(c);g.save();g.translate(x,y);g.scale(k,k);for(const [dx,col] of [[-.45,'#ff3b6b99'],[.45,'#38c8ff99']]){g.save();g.translate(dx,0);g.fillStyle=col;g.fill(B);g.fill(C);g.restore()}g.shadowColor='#2fe6a8';g.shadowBlur=14;g.fillStyle='#f4f6fb';g.fill(B);g.fillStyle='#2fe6a8';g.fill(C);g.fillRect(m+.5,0,3.5,7);g.restore()}
 function draw(){
   const svg=$('chart'),W=svg.clientWidth,H=svg.clientHeight,c=S.curve,add=(t,a,x)=>put(svg,t,a,x);
   svg.replaceChildren();const bars=44,top=18,bot=H-bars-26,pts=[{total:0},...c],v=pts.map(p=>p.total),lo=Math.min(...v),hi=Math.max(...v),span=hi-lo||1,right=W-70;
@@ -405,7 +412,7 @@ function drawCard(){
   if(photo){const k=Math.max(W/photo.width,H/photo.height),w=photo.width*k,h=photo.height*k;g.drawImage(photo,(W-w)/2,(H-h)/2,w,h);const l=g.createLinearGradient(0,0,W,0);l.addColorStop(0,'#090c13f2');l.addColorStop(.55,'#090c13b8');l.addColorStop(1,'#090c1355');g.fillStyle=l;g.fillRect(0,0,W,H)}
   else{const l=g.createRadialGradient(930,400,40,930,400,560);l.addColorStop(0,win?'#14f19530':'#ff4d6730');l.addColorStop(1,'#0000');g.fillStyle=l;g.fillRect(0,0,W,H);
     for(let i=0;i<16;i++){const x=640+i*36,k=win?i/15:1-i/15,y=640-k*430+Math.sin(i*1.9)*34,h=34+Math.abs(Math.sin(i*2.7))*62,up=Math.sin(i*2.3)>(win?-.45:.45);g.globalAlpha=.2+.55*i/15;g.fillStyle=up?'#2fe6a8':'#ff4d67';g.fillRect(x+8,y-24,3,h+48);g.fillRect(x,y,19,h)}g.globalAlpha=1}
-  emblem(g,96,84,46,false,0);say(156,99,'Memecoin Bot',38,700,'#f4f6fb');
+  emblem(g,96,84,46,false,0);pixelName(g,164,63,6);
   say(56,232,t.name,60,700,'#fff','left',700);
   const big=pm(t.pnl)+en(t.pnl,3)+' SOL';g.fillStyle=col;g.beginPath();g.roundRect(56,268,560,122,8);g.fill();emblemFlat(g,118,329,58);say(176,356,big,72,800,'#07090d','left',420);
   [['PNL',pm(pct)+en(pct,2)+'%',col],['Invested',en(t.cost,3)+' SOL','#fff'],[t.open?'Position':'Returned',en(t.cost+t.pnl,3)+' SOL','#fff']].forEach(([k,v,c],i)=>{say(60,466+i*62,k,33,400,'#d3d9e6');say(612,466+i*62,v,33,700,c,'right')});
@@ -450,7 +457,7 @@ function hub(all){
   $('conn').textContent=S.live?'connecté en direct':'lecture toutes les 5 s';wires();
 }
 function show(){
-  const all=S.equity-S.startingSol,B=document.body.classList;B.toggle('real',S.real);B.toggle('paused',S.paused||S.halted);B.toggle('neg',Math.round(all*1e3)<0);document.title=(S.real?'ARGENT RÉEL · ':'')+'Bot memecoin';
+  const all=S.equity-S.startingSol,B=document.body.classList;B.toggle('real',S.real);B.toggle('paused',S.paused||S.halted);B.toggle('neg',Math.round(all*1e3)<0);document.title=(S.real?'ARGENT RÉEL · ':'')+'PolarTrade';
   $('mode').textContent=S.real?'ARGENT RÉEL':'Simulation, argent fictif';
   $('state').textContent=S.paused?'Achats en pause':S.halted?'Achats bloqués jusqu’à demain':'Actif, sur Solana';
   $('money').hidden=!S.real;if(S.real)$('money').textContent=`ARGENT RÉEL : le bot dépense de vrais SOL. Wallet ${S.wallet.slice(0,4)}…${S.wallet.slice(-4)}`;

@@ -33,7 +33,7 @@ switch ($action) {
     Write-Host 'Achats réactivés. Tu peux redémarrer le bot.'
   }
   'start' {
-    if ($real) { $host.UI.RawUI.WindowTitle = 'Bot memecoin - ARGENT REEL'; Write-Host 'ARGENT RÉEL' -ForegroundColor Red }
+    if ($real) { $host.UI.RawUI.WindowTitle = 'PolarTrade - ARGENT REEL'; Write-Host 'ARGENT RÉEL' -ForegroundColor Red }
     try {
       # Empêche la mise en veille tant que cette fenêtre est ouverte, et désactive la sélection
       # à la souris, qui mettrait le bot en pause sans prévenir.
@@ -52,7 +52,7 @@ switch ($action) {
       if ($LASTEXITCODE -eq 42 -or $LASTEXITCODE -eq 43) {
         $botArgs = @('src/index.ts')
         if ($LASTEXITCODE -eq 42) { $botArgs += '--real'; Write-Host 'ARGENT RÉEL' -ForegroundColor Red } else { Write-Host 'Retour en simulation.' }
-        try { $host.UI.RawUI.WindowTitle = $(if ($LASTEXITCODE -eq 42) { 'Bot memecoin - ARGENT REEL' } else { 'Bot memecoin (simulation)' }) } catch { }
+        try { $host.UI.RawUI.WindowTitle = $(if ($LASTEXITCODE -eq 42) { 'PolarTrade - ARGENT REEL' } else { 'PolarTrade (simulation)' }) } catch { }
         $env:BOT_OPEN = '1'
         continue
       }
