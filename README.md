@@ -23,6 +23,16 @@ npm start
 
 Après `npm run panic` sans Telegram, pour reprendre : arrête le bot, mets `"paused": false` dans `data/state.json`, relance.
 
+## Sur un serveur (24h/24)
+Ubuntu 22.04 ou plus récent, 1 Go de mémoire. Depuis le dossier dézippé, qui contient `config.json` :
+
+```bash
+sudo bash deploy/install.sh
+```
+
+Le script demande les clés, teste les services et démarre le bot, qui redémarre seul après une panne.
+Ensuite : `memebot logs`, `memebot report`, `memebot panic`, `memebot resume`, `memebot stop`. Relancer le script avec une nouvelle version met le bot à jour sans toucher à tes clés ni à tes résultats.
+
 ## Règles par défaut (`config.json`)
 - **Achat** : 2 wallets suivis achètent le même token en 10 minutes, et tous les filtres passent. Mise de 0.2 SOL.
 - **Refus** : liquidité sous 15 000 $, création ou gel encore possible, extension de token à risque, un wallet à plus de 10 % ou les 10 premiers à plus de 30 %, aller-retour qui coûte plus de 15 %, donnée manquante.
