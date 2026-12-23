@@ -7,6 +7,7 @@ import { getPairs, Jupiter } from "./market.ts";
 import { createNarrative } from "./narrative.ts";
 import { loadReal, REAL_DIR } from "./real.ts";
 import { evaluateSafety, getSafetyFacts } from "./safety.ts";
+import { asText, createScanner } from "./scan.ts";
 import { Rpc, WalletWatcher } from "./solana.ts";
 import { newState, Store } from "./store.ts";
 import { Telegram, type Command } from "./telegram.ts";
@@ -64,7 +65,12 @@ async function main() {
     if (c !== "status") engine.setPaused(c === "pause");
     notify(engine.status());
   };
-  void telegram?.listen(onCommand, () => stopping);
+  const labels = new Map(cfg.wallets.map((w) => [w.address, w.label]));
+  const check = createScanner({
+    jupiter, rpc, safety: cfg.safety, trading: () => Object.keys(state.positions).length > 0,
+    buyers: (mint) => (state.signals[mint] ?? []).map((s) => labels.get(s.wallet) ?? s.wallet.slice(0, 4)),
+  });
+  void telegram?.listen(onCommand, async (ca) => telegram.send(await check(ca).then(asText, (e) => (e as Error).message)), () => stopping);
   notify(`${engine.status()}\n${cfg.wallets.length} wallets suivis. ${real ? `ARGENT RÉEL, wallet ${real.wallet.address}` : "Aucun argent réel n'est engagé."}`);
 
   const loop = async (name: string, seconds: number, run: () => Promise<void>) => {
@@ -84,7 +90,7 @@ async function main() {
   const web = serve(real ? 4174 : 4173, () => screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address), (a) => {
     log(`Demande depuis le tableau de bord : ${{ pause: "pause", resume: "reprise", panic: "tout vendre" }[a]}`);
     void onCommand(a).catch((e) => log((e as Error).message));
-  }, log);
+  }, log, check);
 
   const follow = async (address: string, label: string) => {
     while (!stopping) {

@@ -19,6 +19,7 @@ npm start
 | `npm run import -- export.json SMART,COPY` | Remplace les wallets suivis par ces groupes d'un export Axiom |
 | `npm run report` | Résultats des trades terminés |
 | `npm run panic` | Vend tout et met les achats en pause (le bot doit tourner) |
+| Colle une CA sur le tableau de bord, ou envoie-la sur Telegram | Dit si le token est vérifié et liste ses risques. N'achète rien |
 | Telegram `/status` `/pause` `/resume` `/panic` | Pilotage à distance |
 
 Après `npm run panic` sans Telegram, pour reprendre : arrête le bot, mets `"paused": false` dans `data/state.json`, relance.

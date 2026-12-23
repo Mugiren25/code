@@ -70,6 +70,10 @@ export class Jupiter {
     }, { limiter: this.limiter }));
     return { transaction: r.swapTransaction, lastValidBlockHeight: r.lastValidBlockHeight };
   }
+  /** Tokens dont l'adresse, le nom ou le symbole correspond. */
+  tokens(query: string) {
+    return fetchJson("Jupiter tokens", `https://${this.host}/tokens/v2/search?query=${encodeURIComponent(query)}`, { headers: this.headers }, { limiter: this.limiter });
+  }
   /** Unités brutes de token reçues pour `sol`. */
   buy(mint: string, sol: number) { return this.quote(WSOL, mint, BigInt(Math.round(sol * 1e9))); }
   /** SOL reçus pour `raw` unités de token. */

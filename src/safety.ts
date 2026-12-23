@@ -15,6 +15,7 @@ export interface SafetyFacts {
 
 /** Extensions Token-2022 sans effet sur la revente. Toute autre extension est refusée. */
 const HARMLESS = new Set(["metadataPointer", "tokenMetadata", "groupPointer", "groupMemberPointer", "tokenGroup", "tokenGroupMember"]);
+export const riskyExtensions = (list: string[]) => list.filter((e) => !HARMLESS.has(e));
 
 /** Comptes qui détiennent les réserves des pools Raydium et Meteora. */
 const POOL_AUTHORITIES = [
@@ -30,7 +31,7 @@ export function evaluateSafety(f: SafetyFacts, cfg: Config["safety"]): string[] 
   else if (f.liquidityUsd < cfg.minLiquidityUsd) out.push(`liquidité trop faible ($${Math.round(f.liquidityUsd)})`);
   if (f.mintAuthority) out.push("le créateur peut encore créer des tokens");
   if (f.freezeAuthority) out.push("le créateur peut geler les tokens");
-  const risky = f.extensions.filter((e) => !HARMLESS.has(e));
+  const risky = riskyExtensions(f.extensions);
   if (risky.length) out.push(`extensions à risque : ${risky.join(", ")}`);
   if (f.supply <= 0n || f.holders.length === 0) return [...out, "répartition de l'offre inconnue"];
   const share = (n: bigint) => Number((n * 10000n) / f.supply) / 100;
@@ -53,9 +54,14 @@ const Owners = z.object({ value: z.array(z.object({ data: z.object({ parsed: z.o
   info: z.object({ owner: z.string() }),
 }) }) })) });
 
+export async function getMintInfo(rpc: Pick<Rpc, "call">, mint: string) {
+  const { info } = MintAccount.parse(await rpc.call("getAccountInfo", [mint, { encoding: "jsonParsed", commitment: "confirmed" }])).value.data.parsed;
+  return { mintAuthority: info.mintAuthority, freezeAuthority: info.freezeAuthority, supply: BigInt(info.supply), extensions: (info.extensions ?? []).map((e) => e.extension) };
+}
+
 /** Toute donnée absente ou inattendue lève une erreur, donc bloque l'achat. */
 export async function getSafetyFacts(rpc: Pick<Rpc, "call">, mint: string, pairs: Pair[]): Promise<SafetyFacts> {
-  const { info } = MintAccount.parse(await rpc.call("getAccountInfo", [mint, { encoding: "jsonParsed", commitment: "confirmed" }])).value.data.parsed;
+  const info = await getMintInfo(rpc, mint);
   const largest = Largest.parse(await rpc.call("getTokenLargestAccounts", [mint, { commitment: "confirmed" }])).value;
   const owners = Owners.parse(await rpc.call("getMultipleAccounts", [largest.map((a) => a.address), { encoding: "jsonParsed", commitment: "confirmed" }])).value;
   const pools = new Set([...POOL_AUTHORITIES, ...pairs.map((p) => p.address)]);
@@ -66,9 +72,7 @@ export async function getSafetyFacts(rpc: Pick<Rpc, "call">, mint: string, pairs
   });
   return {
     liquidityUsd: pairs[0]?.liquidityUsd ?? null,
-    mintAuthority: info.mintAuthority, freezeAuthority: info.freezeAuthority,
-    extensions: (info.extensions ?? []).map((e) => e.extension),
-    supply: BigInt(info.supply),
+    ...info,
     holders: [...byOwner].map(([owner, amount]) => ({ owner, amount })),
   };
 }

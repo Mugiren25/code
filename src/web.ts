@@ -8,6 +8,7 @@ import type { Config } from "./config.ts";
 import { gainPct, type Engine } from "./engine.ts";
 import { notReady } from "./real.ts";
 import type { Entry } from "./report.ts";
+import type { Report } from "./scan.ts";
 
 export type Action = "pause" | "resume" | "panic";
 export interface JournalEntry extends Entry { mint?: string; name?: string; proceedsSol?: number; reason?: string }
@@ -95,7 +96,13 @@ export function allowed(req: Pick<IncomingMessage, "headers" | "method">, port: 
 
 const ACTIONS = new Set(["pause", "resume", "panic"]);
 
-export function serve(port: number, snapshot: () => object, act: (a: Action) => void, log: (t: string) => void): Server {
+async function readText(req: IncomingMessage, max = 2000) {
+  let text = "";
+  for await (const part of req) { text += part; if (text.length > max) throw new Error("Texte trop long. Colle seulement la CA."); }
+  return text;
+}
+
+export function serve(port: number, snapshot: () => object, act: (a: Action) => void, log: (t: string) => void, check?: (text: string) => Promise<Report>): Server {
   const server = createServer((req, res) => {
     const send = (code: number, type: string, body: string) => {
       res.writeHead(code, {
@@ -110,6 +117,9 @@ export function serve(port: number, snapshot: () => object, act: (a: Action) => 
       if (req.method === "GET" && req.url === "/state") return send(200, "application/json", JSON.stringify(snapshot()));
       const action = req.url?.slice(1) ?? "";
       if (req.method === "POST" && ACTIONS.has(action)) { act(action as Action); return send(200, "application/json", "{}"); }
+      if (req.method === "POST" && action === "check" && check) {
+        return void readText(req).then(check).then((r) => send(200, "application/json", JSON.stringify(r)), (e) => send(400, "text/plain", (e as Error).message));
+      }
       send(404, "text/plain", "Introuvable");
     } catch (e) { log(`Tableau de bord : ${(e as Error).message}`); if (!res.headersSent) send(500, "text/plain", "Erreur"); }
   });
