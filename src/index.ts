@@ -17,7 +17,7 @@ import { asText, createScanner } from "./scan.ts";
 import { Rpc, WalletWatcher } from "./solana.ts";
 import { newState, Store } from "./store.ts";
 import { RealSetup } from "./switch.ts";
-import { Telegram, type Command } from "./telegram.ts";
+import { Phone, type Command } from "./telegram.ts";
 import { Trader } from "./trader.ts";
 import { Board, serve, setFunds } from "./web.ts";
 
@@ -43,8 +43,8 @@ async function main() {
   const screen = board = new Board(store.journalPath);
 
   const rpc = new Rpc(env.rpcUrl), jupiter = new Jupiter(env.jupiterKey);
-  const telegram = env.telegram ? new Telegram(env.telegram) : null;
-  const notify = (text: string) => { log(text); void telegram?.send(text); };
+  const phone = new Phone("telegram.json", env.telegram, log);
+  const notify = (text: string) => { log(text); void phone.send(text); };
   const trader = real ? new Trader(rpc, jupiter, real.wallet, { maxBuySol: real.limits.positionSol }) : null;
   const balance = trader ? await trader.solBalance() : cfg.startingBalanceSol;
   if (real && balance > real.limits.maxWalletSol) throw new Error(`Le wallet du bot contient ${balance.toFixed(3)} SOL, plus que la limite de ${real.limits.maxWalletSol} SOL. Retire l'excédent dans Phantom.`);
@@ -69,7 +69,7 @@ async function main() {
   });
   await engine.recover();
   // Les autres réseaux n'existent qu'en simulation : la page argent réel reste celle de Solana.
-  const others = real ? [] : CHAINS.map((c) => new ChainBot(c, { base, rpcUrl: env.rpcOf(c.rpcEnv), narrative, send: (text) => void telegram?.send(text) }));
+  const others = real ? [] : CHAINS.map((c) => new ChainBot(c, { base, rpcUrl: env.rpcOf(c.rpcEnv), narrative, send: (text) => void phone.send(text) }));
   const chains = [{ id: "solana", name: "Solana", unit: "SOL" }, ...others.map((o) => ({ id: o.chain.id, name: o.chain.name, unit: o.chain.unit }))];
   const other = (id: string) => others.find((o) => o.chain.id === id);
   const chosen = (id: string) => { const o = other(id); if (!o) throw new Error("Réseau inconnu."); return o; };
@@ -96,7 +96,8 @@ async function main() {
   const onCommand = async (c: Command) => {
     if (c === "panic") { await Promise.all([engine, ...others.map((o) => o.engine)].map((e) => e.panic())); return; }
     if (c !== "status") engine.setPaused(c === "pause");
-    notify(engine.status());
+    log(engine.status());
+    void phone.send([engine.status(), ...others.filter((o) => c === "status" && o.active).map((o) => `${o.chain.name}\n${o.engine.status()}`)].join("\n\n"));
   };
   const labels = new Map(cfg.wallets.map((w) => [w.address, w.label]));
   const history = new History(join(real ? REAL_DIR : "data", "ca.json"), log);
@@ -111,7 +112,14 @@ async function main() {
     for (const o of others) try { return await o.check(ca); } catch (e) { if (!(e instanceof NotFoundError)) throw e; }
     throw new Error(others.length ? "Aucun token trouvé à cette adresse sur Ethereum ni sur Robinhood." : "Les tokens Ethereum et Robinhood se vérifient seulement quand le bot est en simulation.");
   };
-  void telegram?.listen(onCommand, async (ca) => telegram.send(await checkAny(ca).then(asText, (e) => (e as Error).message)), () => stopping);
+  void phone.run({
+    command: onCommand, ca: async (ca) => asText(await checkAny(ca)), stopped: () => stopping,
+    cancelReal: async () => {
+      if (!setup?.status.auto) return "Aucun passage automatique en argent réel n'est prévu.";
+      const key = (await setup.stopAuto()).active;
+      return `Passage automatique annulé. Le bot reste en simulation.${key ? "" : " La clé du wallet a été effacée de l'ordinateur."}`;
+    },
+  });
   notify(`${engine.status()}\n${cfg.wallets.length} wallets suivis. ${real ? `ARGENT RÉEL, wallet ${real.wallet.address}` : "Aucun argent réel n'est engagé."}`);
 
   const loop = async (name: string, seconds: number, run: () => Promise<void>) => {
@@ -129,7 +137,7 @@ async function main() {
   const flow = new Flow(rpc, log);
   const charts = new Charts(log), drawn = () => screen.chartMints(engine, charts);
   // Un port par mode : la simulation et le réel ne peuvent pas être confondus.
-  const web = serve(real ? 4174 : 4173, (id) => ({ ...(other(id)?.snapshot() ?? { ...screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list, setup?.status), chain: chains[0], evm: null }), chains }), (a, id) => {
+  const web = serve(real ? 4174 : 4173, (id) => ({ ...(other(id)?.snapshot() ?? { ...screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list, setup?.status), chain: chains[0], evm: null }), chains, phone: phone.status }), (a, id) => {
     if (id !== "solana") return other(id)?.act(a);
     if (a === "follow") return flow.resume();
     if (a === "unfollow") return flow.stop();
@@ -138,6 +146,7 @@ async function main() {
   }, log, {
     "chain-wallets": async (text, id) => chosen(id).setWallets(text),
     "chain-on": async (_text, id) => chosen(id).activate(),
+    "phone-on": (token) => phone.connect(token), "phone-off": () => phone.disconnect(),
     money: async (text, id) => setFunds(id === "solana" ? engine : chosen(id).engine, text),
     ...(real ? { deposit: async () => {
       const found = await engine.findDeposit(), max = real.limits.maxWalletSol;
@@ -179,7 +188,7 @@ async function main() {
     ...(real ? [loop("Dépôts", 30, async () => { await engine.findDeposit().catch(() => {}); })] : []), // un trade en cours : on regarde plus tard
     ...(setup ? [loop("Passage automatique en argent réel", 15, async () => {
       const before = setup.status.switchAt, due = await setup.due(Date.now());
-      if (!before && setup.status.switchAt) notify("La simulation est bonne. Passage en ARGENT RÉEL dans 2 minutes. Pour l'empêcher, clique sur « Annuler » sur la page Solana.");
+      if (!before && setup.status.switchAt) notify("La simulation est bonne. Passage en ARGENT RÉEL dans 2 minutes. Pour l'empêcher, clique sur « Annuler » sur la page Solana, ou envoie /annuler depuis Telegram.");
       if (!due) return;
       try { await changeMode("real"); notify("Le bot passe en ARGENT RÉEL sur Solana."); }
       catch (e) { setup.status.autoProblem = (e as Error).message; }

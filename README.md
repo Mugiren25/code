@@ -20,7 +20,8 @@ npm start
 | `npm run report` | Résultats des trades terminés |
 | `npm run panic` | Vend tout et met les achats en pause (le bot doit tourner) |
 | Colle une CA sur le tableau de bord, ou envoie-la sur Telegram | Dit si le token est vérifié et liste ses risques et garde un historique (`data/ca.json`). Le tableau de bord suit ensuite ses transactions 15 min et cherche des signes de manipulation. N'achète rien |
-| Telegram `/status` `/pause` `/resume` `/panic` | Pilotage à distance |
+| Bouton « Téléphone » du tableau de bord | Relie Telegram en collant le token de BotFather, puis en envoyant un code depuis le téléphone (`telegram.json`, jamais committé) |
+| Telegram `/status` `/pause` `/resume` `/panic` `/annuler` | Pilotage à distance, `/annuler` arrête le passage automatique en argent réel |
 
 Après `npm run panic` sans Telegram, pour reprendre : arrête le bot, mets `"paused": false` dans `data/state.json`, relance.
 

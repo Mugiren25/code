@@ -155,6 +155,9 @@ export class ChainBot {
     }
   }
 
+  /** Vrai si ce réseau sert : une liste de wallets ou une position. */
+  get active() { return this.cfg.wallets.length > 0 || Object.keys(this.engine.state.positions).length > 0; }
+
   /** Boucles à faire tourner tant que le bot est ouvert. */
   loops(): [string, number, () => Promise<void>][] {
     const drawn = () => this.board.chartMints(this.engine, this.charts);

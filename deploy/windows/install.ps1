@@ -1,5 +1,5 @@
 ﻿# Installe ou met a jour le bot pour l'utilisateur courant, sans droits administrateur.
-# Garde .env, config.json et data s'ils existent deja.
+# Garde .env, telegram.json, config.json et data s'ils existent deja.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
@@ -73,10 +73,7 @@ try {
   if (-not (Test-Path $envFile)) {
     $rpc = Ask-Rpc
     $claude = Ask 'Clé Claude pour noter les narratives (Entrée pour passer)'
-    $tg = Ask 'Token du bot Telegram (Entrée pour passer)'
-    $chat = ''
-    if ($tg) { $chat = Ask 'Identifiant de ton chat Telegram'; if (-not $chat) { $tg = '' } }
-    Write-Text $envFile "SOLANA_RPC_URL=`"$rpc`"`nANTHROPIC_API_KEY=`"$claude`"`nJUPITER_API_KEY=`"`"`nTELEGRAM_BOT_TOKEN=`"$tg`"`nTELEGRAM_CHAT_ID=`"$chat`"`n"
+    Write-Text $envFile "SOLANA_RPC_URL=`"$rpc`"`nANTHROPIC_API_KEY=`"$claude`"`nJUPITER_API_KEY=`"`"`nTELEGRAM_BOT_TOKEN=`"`"`nTELEGRAM_CHAT_ID=`"`"`n"
   } else { Write-Host '    Clés déjà enregistrées, je les garde.' }
 
   Write-Host '4/4 Test des services'
