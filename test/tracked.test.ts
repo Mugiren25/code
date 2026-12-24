@@ -33,7 +33,7 @@ test("ajouter, enlever, et retrouver la liste au redémarrage", async () => {
   writeFileSync(path, "{"); assert.throws(() => new TrackedList(make(), path), /illisible/);
 });
 
-test("plus de wallets ne veut pas dire plus de requêtes de contrôle", () => {
-  assert.deepEqual([readEvery(5, true, 5), readEvery(20, true, 5), readEvery(60, true, 5)], [60, 100, 300]);
+test("lectures de contrôle : espacées quand il y a plus de wallets", () => {
+  assert.deepEqual([readEvery(5, true, 5), readEvery(20, true, 5), readEvery(60, true, 5)], [60, 200, 300]);
   assert.deepEqual([readEvery(20, false, 5), readEvery(60, false, 5)], [5, 15]);
 });

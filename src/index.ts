@@ -17,6 +17,7 @@ import { evaluateSafety, getSafetyFacts } from "./safety.ts";
 import { askCopies, dexSearches, gather } from "./questions.ts";
 import { asText, createScanner, age, searchJupiter } from "./scan.ts";
 import { Rpc, WalletWatcher } from "./solana.ts";
+import type { WalletTrade } from "./types.ts";
 import { newState, Store } from "./store.ts";
 import { RealSetup } from "./switch.ts";
 import { Phone, type Command } from "./telegram.ts";
@@ -140,10 +141,18 @@ async function main() {
     }
   };
   const watcher = new WalletWatcher(rpc, cfg.entry.windowMinutes * 60_000);
-  const woken = new Set<string>();
   const wake = new Map<string, () => void>();
-  const active = new Set<string>();
-  const live = new LiveFeed(env.rpcUrl, cfg.wallets.map((w) => w.address), (w) => { active.add(w); wake.get(w)?.(); });
+  const isTracked = (address: string) => cfg.wallets.some((w) => w.address === address);
+  const seen = (address: string) => (t: WalletTrade) => {
+    if (!isTracked(address)) return; // enlevé pendant la lecture
+    screen.trade(t); charts.mark(t.mint, t.at, t.side, labelOf(address));
+    void engine.onTrade(t).catch((e) => log(`Analyse : ${(e as Error).message}`));
+  };
+  const live = new LiveFeed(env.rpcUrl, cfg.wallets.map((w) => w.address), (w, signature, spam) => {
+    if (spam) watcher.skip(w, signature);
+    else void watcher.read(w, signature, seen(w)).catch((e) => { if (rpc.health === "ok") log(`Wallet ${labelOf(w)} : ${(e as Error).message}`); });
+  });
+  live.onDown = () => { for (const run of wake.values()) run(); };
   live.start();
   const flow = new Flow(rpc, log);
   const charts = new Charts(log), drawn = () => screen.chartMints(engine, charts);
@@ -175,25 +184,16 @@ async function main() {
     } : { "go-simulation": () => changeMode("simulation") }),
   });
 
-  const following = new Set<string>(), isTracked = (address: string) => cfg.wallets.some((w) => w.address === address);
+  const following = new Set<string>();
   const follow = async (address: string) => {
     if (following.has(address)) return;
     following.add(address);
     while (!stopping && isTracked(address)) {
-      active.delete(address);
-      const before = state.cursors[address];
-      try {
-        await watcher.poll(address, state.cursors, (t) => {
-          if (!isTracked(address)) return; // enlevé pendant la lecture
-          screen.trade(t); charts.mark(t.mint, t.at, t.side, labelOf(address));
-          void engine.onTrade(t).catch((e) => log(`Analyse : ${(e as Error).message}`));
-        });
-      } catch (e) { if (rpc.health === "ok") log(`Wallet ${labelOf(address)} : ${(e as Error).message}`); }
-      if (active.has(address)) { await sleep(1000); continue; }
+      try { await watcher.poll(address, state.cursors, seen(address)); }
+      catch (e) { if (rpc.health === "ok") log(`Wallet ${labelOf(address)} : ${(e as Error).message}`); } // sinon la panne est déjà annoncée
       // En direct, une lecture de temps en temps suffit comme filet de sécurité. Sinon on interroge en boucle.
-      // Juste après un signal sans nouvelle transaction visible, le RPC est en retard : on relit vite.
-      const seconds = woken.delete(address) && state.cursors[address] === before ? 2 : readEvery(cfg.wallets.length, live.connected, cfg.pollSeconds);
-      await Promise.race([sleep(seconds * 1000), new Promise<void>((r) => wake.set(address, () => { woken.add(address); r(); }))]);
+      const seconds = readEvery(cfg.wallets.length, live.connected, cfg.pollSeconds);
+      await Promise.race([sleep(seconds * 1000), new Promise<void>((r) => wake.set(address, r))]);
       wake.delete(address);
     }
     following.delete(address);

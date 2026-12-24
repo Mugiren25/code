@@ -98,5 +98,5 @@ export class TrackedList {
   }
 }
 
-/** Secondes entre deux lectures de contrôle d'un wallet : le total de requêtes ne dépend pas du nombre de wallets. */
-export const readEvery = (wallets: number, live: boolean, pollSeconds: number) => (live ? Math.max(60, wallets * 5) : Math.max(pollSeconds, wallets / 4));
+/** Secondes entre deux lectures de contrôle d'un wallet : toutes les 5 minutes au plus tard, car un achat plus vieux que 10 minutes ne compte plus. */
+export const readEvery = (wallets: number, live: boolean, pollSeconds: number) => (live ? Math.min(300, Math.max(60, wallets * 10)) : Math.max(pollSeconds, wallets / 4));

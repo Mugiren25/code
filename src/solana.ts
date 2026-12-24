@@ -137,9 +137,42 @@ export class WalletWatcher {
   private rpc: Pick<Rpc, "call">;
   private maxAgeMs: number;
   private missing = new Map<string, number>();
-  constructor(rpc: Pick<Rpc, "call">, maxAgeMs: number) { this.rpc = rpc; this.maxAgeMs = maxAgeMs; }
+  /** Transactions déjà lues ou écartées grâce au direct, pour ne pas les payer deux fois. */
+  private done = new Set<string>();
+  private retryMs: number;
+  constructor(rpc: Pick<Rpc, "call">, maxAgeMs: number, retryMs = 1000) { this.rpc = rpc; this.maxAgeMs = maxAgeMs; this.retryMs = retryMs; }
 
-  /** Traite les nouvelles transactions, de la plus ancienne à la plus récente. */
+  skip(wallet: string, signature: string) {
+    this.done.add(`${wallet} ${signature}`);
+    if (this.done.size > 50_000) for (const k of this.done) { this.done.delete(k); if (this.done.size <= 40_000) break; }
+  }
+
+  private async fetch(wallet: string, signature: string, onTrade: (t: WalletTrade) => void): Promise<boolean> {
+    const raw = await this.rpc.call("getTransaction", [signature, {
+      commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 1,
+    }]).catch((e) => { if (e instanceof RpcError) return null; throw e; });
+    if (raw === null) return false;
+    const tx = TxSchema.safeParse(raw);
+    if (tx.success) parseTrades(tx.data, wallet).forEach(onTrade);
+    else console.warn(`Transaction ignorée, format inconnu : ${signature}`);
+    return true;
+  }
+
+  /** Lit une transaction annoncée en direct : une seule demande, sans relire la liste du wallet. */
+  async read(wallet: string, signature: string, onTrade: (t: WalletTrade) => void) {
+    const key = `${wallet} ${signature}`;
+    if (this.done.has(key)) return;
+    this.skip(wallet, signature);
+    try {
+      for (let i = 0; i < 5; i++) {
+        if (await this.fetch(wallet, signature, onTrade)) return;
+        await sleep(this.retryMs); // annoncée, mais pas encore visible
+      }
+    } catch (e) { this.done.delete(key); throw e; }
+    this.done.delete(key); // la lecture de contrôle réessaiera
+  }
+
+  /** Lecture de contrôle : traite les nouvelles transactions, de la plus ancienne à la plus récente. */
   async poll(wallet: string, cursors: State["cursors"], onTrade: (t: WalletTrade) => void) {
     const until = cursors[wallet];
     const sigs = Signatures.parse(await this.rpc.call("getSignaturesForAddress", [
@@ -151,19 +184,15 @@ export class WalletWatcher {
     }
     for (const s of sigs.reverse()) {
       const tooOld = s.blockTime != null && Date.now() - s.blockTime * 1000 > this.maxAgeMs;
-      if (!s.err && !tooOld) {
-        const raw = await this.rpc.call("getTransaction", [s.signature, {
-          commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 1,
-        }]).catch((e) => { if (e instanceof RpcError) return null; throw e; });
-        if (raw === null) { // absente ou refusée : on réessaie, mais pas indéfiniment
+      if (!s.err && !tooOld && !this.done.has(`${wallet} ${s.signature}`)) {
+        this.skip(wallet, s.signature);
+        let ok = false;
+        try { ok = await this.fetch(wallet, s.signature, onTrade); } finally { if (!ok) this.done.delete(`${wallet} ${s.signature}`); }
+        if (!ok) { // absente ou refusée : on réessaie, mais pas indéfiniment
           const tries = (this.missing.get(s.signature) ?? 0) + 1;
           this.missing.set(s.signature, tries);
           if (tries < 5) return;
           console.warn(`Transaction ignorée, illisible après 5 essais : ${s.signature}`);
-        } else {
-          const tx = TxSchema.safeParse(raw);
-          if (tx.success) parseTrades(tx.data, wallet).forEach(onTrade);
-          else console.warn(`Transaction ignorée, format inconnu : ${s.signature}`);
         }
         this.missing.delete(s.signature);
       }
