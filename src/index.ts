@@ -15,7 +15,7 @@ import { createNarrative } from "./narrative.ts";
 import { isAuto, loadReal, notReady, REAL_DIR, stopAuto } from "./real.ts";
 import { evaluateSafety, getSafetyFacts } from "./safety.ts";
 import { askCopies, dexSearches, gather } from "./questions.ts";
-import { asText, createScanner, searchJupiter } from "./scan.ts";
+import { asText, createScanner, age, searchJupiter } from "./scan.ts";
 import { Rpc, WalletWatcher } from "./solana.ts";
 import { newState, Store } from "./store.ts";
 import { RealSetup } from "./switch.ts";
@@ -71,6 +71,13 @@ async function main() {
       balance: (m) => trader.balance(m), solBalance: () => trader.solBalance(),
     } } : {}),
   });
+  rpc.onHealth = (h, lasted) => {
+    const open = Object.keys(state.positions).length;
+    const danger = real ? ` ⚠️ ARGENT RÉEL : le bot ne peut plus vendre, même au stop loss.${open ? ` ${open} trade(s) ouvert(s) : vends toi-même depuis Axiom ou Phantom.` : " Aucun trade n'est ouvert."}` : " Ton argent fictif et tes trades sont gardés.";
+    if (h === "ok") notify(`✅ La connexion à Solana est revenue après ${age(lasted / 60_000)}. Le bot reprend.`);
+    else notify(h === "quota" ? `⛔ Crédits Helius épuisés : le bot ne voit plus tes wallets et n'achète plus. Il reprendra tout seul quand tes crédits seront remis à zéro.${danger}`
+      : `⚠️ Solana ne répond plus depuis 5 minutes : le bot ne voit plus tes wallets et n'achète plus. Vérifie ta connexion et ta clé Helius.${danger}`);
+  };
   await engine.recover();
   // Les autres réseaux n'existent qu'en simulation : la page argent réel reste celle de Solana.
   const others = real ? [] : CHAINS.map((c) => new ChainBot(c, { base, rpcUrl: env.rpcOf(c.rpcEnv), narrative, send: (text) => void phone.send(text) }));
@@ -141,7 +148,7 @@ async function main() {
   const flow = new Flow(rpc, log);
   const charts = new Charts(log), drawn = () => screen.chartMints(engine, charts);
   // Un port par mode : la simulation et le réel ne peuvent pas être confondus.
-  const web = serve(real ? 4174 : 4173, (id) => ({ ...(other(id)?.snapshot() ?? { ...screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list, setup?.status), chain: chains[0], evm: null }), chains, phone: phone.status }), (a, id) => {
+  const web = serve(real ? 4174 : 4173, (id) => ({ ...(other(id)?.snapshot() ?? { ...screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list, setup?.status), chain: chains[0], evm: null }), chains, phone: phone.status, rpc: rpc.health }), (a, id) => {
     if (id !== "solana") return other(id)?.act(a);
     if (a === "follow") return flow.resume();
     if (a === "unfollow") return flow.stop();
@@ -181,7 +188,7 @@ async function main() {
           screen.trade(t); charts.mark(t.mint, t.at, t.side, labelOf(address));
           void engine.onTrade(t).catch((e) => log(`Analyse : ${(e as Error).message}`));
         });
-      } catch (e) { log(`Wallet ${labelOf(address)} : ${(e as Error).message}`); }
+      } catch (e) { if (rpc.health === "ok") log(`Wallet ${labelOf(address)} : ${(e as Error).message}`); }
       if (active.has(address)) { await sleep(1000); continue; }
       // En direct, une lecture de temps en temps suffit comme filet de sécurité. Sinon on interroge en boucle.
       // Juste après un signal sans nouvelle transaction visible, le RPC est en retard : on relit vite.

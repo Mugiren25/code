@@ -88,6 +88,7 @@ dl{margin:0;display:grid;grid-template-columns:1fr auto}dl>*{margin:0;padding:7p
 <div class="btns"><button id="towa" aria-expanded="false" aria-controls="wa">Ajouter des wallets</button><button id="totel" aria-expanded="false" aria-controls="tel">Téléphone</button><button id="toreal"></button><button id="pause"></button><button id="panic">Tout vendre</button></div>
 <div id="bal"><div id="eq"></div><div id="day"></div></div></header>
 <div id="soon" class="panel" role="alert" hidden><p id="soont"></p><button id="soonx">Annuler</button></div>
+<p id="rpcpb" class="panel bad" role="alert" hidden></p>
 <section id="wa" class="panel" hidden><h2><span>Wallets que le bot suit sur Solana</span><span id="wan"></span></h2>
 <form id="waf"><label for="wat">Ajoute des wallets</label><p>Une adresse Solana par ligne, avec un nom après si tu veux. Jamais de clé privée. Le bot continue de tourner : son argent, ses trades et ses jours d'étude sont gardés.</p>
 <textarea id="wat" class="ta" rows="4" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Adresse du wallet, puis un nom"></textarea><button id="wago">Ajouter</button></form>
@@ -510,7 +511,7 @@ function show(){
   fill('watch',S.watching,t=>{const dots=el('span','dots');for(let i=0;i<Math.max(S.minWallets,t.buyers.length);i++)dots.append(el('i',i<t.buyers.length?'on':''));dots.setAttribute('role','img');dots.setAttribute('aria-label',`${t.buyers.length} wallet sur ${S.minWallets}`);return el('div','row',el('b','',link(t.mint)),dots,el('p','',t.buyers.join(', ')),el('p','r',`${t.buyers.length} sur ${S.minWallets}`))},'Aucun de tes wallets n’a acheté récemment.');
   fill('rejects',S.rejects,t=>row(link(t.mint,t.name===t.mint?'':t.name),time(t.at),'',t.why||''),'Aucun refus.');
   $('feed').replaceChildren(...S.feed.map(f=>el('li','',el('span','',time(f.at)),el('span','',f.text))));
-  choose();nets();cash();phone();wallets();flow();past();realPanel();live();extras();draw();hub(all);scene();
+  choose();nets();cash();phone();wallets();health();flow();past();realPanel();live();extras();draw();hub(all);scene();
 }
 // Réseaux : chaque page a ses wallets, son argent fictif et ses trades.
 const netUrl=path=>`/${path}?chain=${encodeURIComponent(chain)}`;let netKey='',formOf='';
@@ -534,6 +535,7 @@ function wallets(){$('towa').hidden=!!S.evm;if(S.evm){$('wa').hidden=true;$('tow
   $('wan').textContent=`${S.wallets} sur 60`;const key=JSON.stringify([S.minWallets,S.walletList.map(w=>w.address)]);if(key===waOf)return;waOf=key;$('waq').value=S.minWallets;$('waq').max=S.wallets;
   $('wal2').replaceChildren(...S.walletList.map(w=>{const b=el('button','','Enlever');b.type='button';b.setAttribute('aria-label',`Enlever ${w.label}`);b.onclick=()=>{if(confirm(`Ne plus suivre ${w.label} ?`))waSay(()=>send('wallet-remove',w.address),()=>`${w.label} n’est plus suivi.`)};const n=el('span','',w.label);n.title=w.address;return el('div','',n,b)}))}
 const waSay=async(run,ok)=>{const m=$('wao');m.className='';m.textContent='';try{const r=await run();await load();m.className='good';m.textContent=ok(r)}catch(x){m.className='bad';m.textContent=x.message}};
+function health(){const e=$('rpcpb'),t=S.evm||!S.rpc||S.rpc==='ok'?'':(S.rpc==='quota'?'Crédits Helius épuisés : le bot ne voit plus tes wallets et n’achète plus. Il reprendra tout seul quand ils seront remis à zéro.':'Solana ne répond plus : le bot ne voit plus tes wallets et n’achète plus. Vérifie ta connexion et ta clé Helius.')+(S.real?' ARGENT RÉEL : il ne peut plus vendre non plus, vends toi-même depuis Axiom ou Phantom.':'');if(e.textContent!==t)e.textContent=t;e.hidden=!t}
 function phone(){const p=S.phone,on=p?.state;if(!p)return;$('telt').textContent=on==='on'?'relié':on==='waiting'?'en attente du code':'pas encore relié';$('teloff').hidden=on!=='off';$('telwait').hidden=on!=='waiting';$('telon').hidden=on!=='on';$('telb').textContent='@'+(p.bot??'');$('telc').textContent=p.code??'';$('totel').textContent=on==='on'?'Téléphone relié':'Téléphone';if(p.problem){$('telm').className='bad';$('telm').textContent=p.problem}else if($('telm').className==='bad'&&on!=='off'){$('telm').textContent=''}}
 const telSay=async(run,ok)=>{const m=$('telm');m.className='';m.textContent='';try{await run();await load();if(ok&&!m.textContent){m.className='good';m.textContent=ok}}catch(x){m.className='bad';m.textContent=x.message}};
 function cash(){

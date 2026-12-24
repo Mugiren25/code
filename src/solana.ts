@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fetchJson, RateLimiter, sleep } from "./http.ts";
+import { fetchJson, HttpError, RateLimiter, sleep } from "./http.ts";
 import type { State, WalletTrade } from "./types.ts";
 
 export const WSOL = "So11111111111111111111111111111111111111112";
@@ -68,15 +68,55 @@ export class RpcError extends Error {}
 
 const BUSY = /overloaded|try again|too many requests|rate limit/i;
 
+/** Réponse de Helius quand les crédits du mois sont finis. Un simple excès de vitesse ne dit pas ça. */
+const QUOTA = /max usage reached|credits? (?:exhausted|exceeded)|out of credits/i;
+/** Sans aucune réponse pendant ce temps, on prévient. */
+const DOWN_MS = 5 * 60_000;
+/** Crédits finis : inutile d'insister, on vérifie de temps en temps s'ils sont revenus. */
+const PROBE_MS = 30_000;
+export type Health = "ok" | "quota" | "down";
+
 export class Rpc {
+  health: Health = "ok";
+  /** Appelée à chaque changement, avec la durée du problème quand il est fini. */
+  onHealth: (h: Health, lastedMs: number) => void = () => {};
+  private failingSince = 0;
+  private probeAt = 0;
+  private now: () => number;
   private url: string;
   private limiter: RateLimiter;
   private retryMs: number;
-  constructor(url: string, retryMs = 700) {
-    this.url = url; this.retryMs = retryMs;
+  constructor(url: string, retryMs = 700, now = Date.now) {
+    this.url = url; this.retryMs = retryMs; this.now = now;
     this.limiter = new RateLimiter(url.includes("api.mainnet-beta.solana.com") ? 300 : 130);
   }
+  private set(h: Health) {
+    if (h === this.health) return;
+    this.health = h;
+    this.onHealth(h, h === "ok" ? this.now() - this.failingSince : 0);
+  }
+  private failed(text: string) {
+    this.failingSince ||= this.now();
+    if (QUOTA.test(text)) { this.probeAt = this.now() + PROBE_MS; this.set("quota"); }
+    else if (this.health === "ok" && this.now() - this.failingSince >= DOWN_MS) this.set("down");
+  }
+
   async call(method: string, params: unknown[]): Promise<unknown> {
+    if (this.health === "quota") {
+      if (this.now() < this.probeAt) throw new Error("crédits RPC du mois épuisés");
+      this.probeAt = this.now() + PROBE_MS;
+    }
+    try {
+      const r = await this.request(method, params);
+      this.set("ok"); this.failingSince = 0;
+      return r;
+    } catch (e) {
+      if (e instanceof RpcError && !QUOTA.test(e.message) && !BUSY.test(e.message)) { this.set("ok"); this.failingSince = 0; } // il a répondu
+      else this.failed(e instanceof HttpError ? e.body : (e as Error).message);
+      throw e;
+    }
+  }
+  private async request(method: string, params: unknown[]): Promise<unknown> {
     for (let attempt = 0; ; attempt++) {
       const r = await fetchJson(`RPC ${method}`, this.url, {
         method: "POST", headers: { "content-type": "application/json" },

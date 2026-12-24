@@ -39,6 +39,8 @@ La case « Vérifier un token » marche aussi sur ces réseaux (CoinGecko, GoPlu
 ## Wallets suivis sur Solana
 Le bouton « Ajouter des wallets » du tableau de bord ajoute ou enlève des wallets sans redémarrer (60 au maximum), et règle combien doivent acheter le même token. La liste est gardée dans `wallets.json`, qui remplace celle de `config.json` en simulation et en réel. L'argent, les trades et la durée de simulation ne changent pas. Un wallet ajouté est suivi à partir de ce moment-là, et les lectures de contrôle s'espacent avec le nombre de wallets pour ménager la clé RPC.
 
+Quand les crédits RPC sont épuisés, ou sans réponse de Solana depuis 5 minutes, le bot prévient sur Telegram et sur la page, puis quand la connexion revient. Si c'est ta connexion Internet qui est coupée, seul le message de retour peut arriver.
+
 ## Les 3 questions avant d'acheter
 1. **D'autres vont-ils acheter ?** Refus si le ticker a déjà été fait au moins 10 fois avant, ou si le créateur a lancé 20 tokens ou plus (Solana ; au-delà de 1000, c'est le compte d'une plateforme, ignoré). Un wallet à plus de 10 % était déjà refusé.
 2. **Quel est mon prix ?** La capitalisation est notée au premier achat repéré. Refus au-delà de +30 %, ou après une hausse de plus de 50 % en 5 minutes.
