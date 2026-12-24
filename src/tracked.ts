@@ -1,5 +1,5 @@
 /** Wallets Solana suivis, modifiables depuis la page pendant que le bot tourne. */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import type { Rpc } from "./solana.ts";
@@ -89,6 +89,19 @@ export class TrackedList {
     if (held.has(address)) throw new Error(`Un trade ouvert suit ${w.label}. Enlève-le quand ce trade sera fini.`);
     if (this.cfg.wallets.length - 1 < Math.max(this.cfg.entry.minWallets, 1)) throw new Error(`Il faut garder au moins ${this.cfg.entry.minWallets} wallets.`);
     return this.save(this.cfg.wallets.filter((x) => x !== w), this.cfg.entry.minWallets);
+  }
+
+  /** Retire les wallets listés dans un fichier livré avec une mise à jour. Ceux qu'on ne peut pas encore enlever attendent le prochain démarrage. */
+  async retire(held: Set<string>, path = "wallets-a-retirer.json"): Promise<string[]> {
+    if (!existsSync(path)) return [];
+    const gone: string[] = [], later: string[] = [];
+    for (const a of z.array(z.string()).catch([]).parse(JSON.parse(readFileSync(path, "utf8")))) {
+      const w = this.cfg.wallets.find((x) => x.address === a);
+      if (!w) continue;
+      try { await this.remove(a, held); gone.push(w.label); } catch { later.push(a); }
+    }
+    if (later.length) writeFileSync(path, JSON.stringify(later)); else rmSync(path);
+    return gone;
   }
 
   async agree(text: string) {

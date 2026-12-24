@@ -64,6 +64,7 @@ try {
   Copy-Item "$src/src" "$app/src" -Recurse
   Copy-Item "$src/package.json", "$src/package-lock.json", "$src/config.example.json", "$src/deploy/windows/start.ps1", "$src/deploy/windows/run.bat" $app -Force
   if (-not (Test-Path "$app/config.json")) { Copy-Item "$src/config.json" "$app/config.json" }
+  if (Test-Path "$src/wallets-a-retirer.json") { Copy-Item "$src/wallets-a-retirer.json" "$app/wallets-a-retirer.json" -Force }
   Set-Location $app
   $env:PATH = $nodeDir + [IO.Path]::PathSeparator + $env:PATH
   & $node "$nodeDir/node_modules/npm/bin/npm-cli.js" ci --omit=dev --ignore-scripts --no-audit --no-fund --silent

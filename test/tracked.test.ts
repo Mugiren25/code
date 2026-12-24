@@ -37,3 +37,12 @@ test("lectures de contrôle : espacées quand il y a plus de wallets", () => {
   assert.deepEqual([readEvery(5, true, 5), readEvery(20, true, 5), readEvery(60, true, 5)], [60, 200, 300]);
   assert.deepEqual([readEvery(20, false, 5), readEvery(60, false, 5)], [5, 15]);
 });
+
+test("retrait livré avec une mise à jour : une seule fois, et jamais pendant un trade ouvert", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "w-")), file = join(dir, "r.json"), cfg = make(); cfg.entry.minWallets = 1;
+  const t = new TrackedList(cfg, join(dir, "wallets.json")); assert.deepEqual(await t.retire(new Set(), file), []);
+  writeFileSync(file, JSON.stringify([A, C]));
+  assert.deepEqual(await t.retire(new Set([A]), file), []); assert.equal(cfg.wallets.length, 2);
+  assert.deepEqual(await t.retire(new Set(), file), ["a"]); assert.deepEqual(cfg.wallets.map((w) => w.address), [B]);
+  assert.deepEqual(await t.retire(new Set(), file), []);
+});

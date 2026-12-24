@@ -141,6 +141,7 @@ async function main() {
     }
   };
   const watcher = new WalletWatcher(rpc, cfg.entry.windowMinutes * 60_000);
+  const held = () => new Set([...Object.values(state.positions), ...Object.values(state.pendingBuys ?? {})].flatMap((p) => p.buyers));
   const wake = new Map<string, () => void>();
   const isTracked = (address: string) => cfg.wallets.some((w) => w.address === address);
   const seen = (address: string) => (t: WalletTrade) => {
@@ -153,6 +154,12 @@ async function main() {
     else void watcher.read(w, signature, seen(w)).catch((e) => { if (rpc.health === "ok") log(`Wallet ${labelOf(w)} : ${(e as Error).message}`); });
   });
   live.onDown = () => { for (const run of wake.values()) run(); };
+  const flooded = new Set<string>();
+  live.onFlood = (w) => {
+    if (!flooded.has(w)) notify(`⚠️ Le wallet ${labelOf(w)} reçoit des milliers de fausses transactions. Pour économiser tes crédits Helius, le bot le lit une fois par minute au lieu de le suivre en direct, et peut rater ses trades. Tu peux l'enlever depuis la page.`);
+    flooded.add(w);
+    wake.get(w)?.(); // la lecture chaque minute commence tout de suite
+  };
   live.start();
   const flow = new Flow(rpc, log);
   const charts = new Charts(log), drawn = () => screen.chartMints(engine, charts);
@@ -165,7 +172,7 @@ async function main() {
     void (a === "panic" ? engine.panic() : onCommand(a)).catch((e) => log((e as Error).message));
   }, log, {
     "wallet-add": async (text) => tracked.add(text, rpc, real?.wallet.address ?? setup?.status.address ?? undefined),
-    "wallet-remove": async (address) => tracked.remove(address, new Set([...Object.values(state.positions), ...Object.values(state.pendingBuys ?? {})].flatMap((p) => p.buyers))),
+    "wallet-remove": async (address) => tracked.remove(address, held()),
     "wallet-agree": async (text) => tracked.agree(text),
     "chain-wallets": async (text, id) => chosen(id).setWallets(text),
     "chain-on": async (_text, id) => chosen(id).activate(),
@@ -192,7 +199,7 @@ async function main() {
       try { await watcher.poll(address, state.cursors, seen(address)); }
       catch (e) { if (rpc.health === "ok") log(`Wallet ${labelOf(address)} : ${(e as Error).message}`); } // sinon la panne est déjà annoncée
       // En direct, une lecture de temps en temps suffit comme filet de sécurité. Sinon on interroge en boucle.
-      const seconds = readEvery(cfg.wallets.length, live.connected, cfg.pollSeconds);
+      const seconds = live.muted(address) ? 60 : readEvery(cfg.wallets.length, live.connected, cfg.pollSeconds);
       await Promise.race([sleep(seconds * 1000), new Promise<void>((r) => wake.set(address, r))]);
       wake.delete(address);
     }
@@ -207,6 +214,9 @@ async function main() {
     for (const w of cfg.wallets) void follow(w.address);
     log(`${cfg.wallets.length} wallets suivis, ${cfg.entry.minWallets} d'accord pour acheter`);
   };
+
+  const retired = await tracked.retire(held()).catch((e): string[] => { log(`Retrait de wallets : ${(e as Error).message}`); return []; });
+  if (retired.length) notify(`Wallets enlevés de ta liste, car ils vidaient tes crédits Helius : ${retired.join(", ")}.`);
 
   await Promise.all([
     loop("Positions", 3, () => engine.tick()),

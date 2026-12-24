@@ -11,6 +11,10 @@ export function isSpam(err: unknown, logs: string[]): boolean {
   return programs.length > 0 && programs.every((p) => PLAIN.has(p));
 }
 
+/** À ce rythme, les fausses transactions d'un seul wallet coûtent plus cher que de le lire une fois par minute. */
+const FLOOD_PER_MINUTE = 120;
+const MUTE_MS = 6 * 3600_000;
+
 /** Prévient à chaque transaction utile d'un wallet. Le contenu est ensuite lu par WalletWatcher. */
 export class LiveFeed {
   connected = false;
@@ -19,6 +23,10 @@ export class LiveFeed {
   private onActivity: (wallet: string, signature: string, spam: boolean) => void;
   /** Appelée quand la connexion tombe : il faut relire les wallets sans attendre. */
   onDown: () => void = () => {};
+  /** Appelée quand un wallet bombardé est coupé du direct pour économiser les crédits. */
+  onFlood: (wallet: string) => void = () => {};
+  private mutedUntil = new Map<string, number>();
+  private spam = new Map<string, { since: number; count: number }>();
   private ws: WebSocket | null = null;
   private stopped = false;
   private lastSeen = 0;
@@ -27,6 +35,18 @@ export class LiveFeed {
     this.url = rpcUrl.replace(/^http/, "ws");
     this.wallets = wallets;
     this.onActivity = onActivity;
+  }
+
+  muted(wallet: string) { return (this.mutedUntil.get(wallet) ?? 0) > Date.now(); }
+
+  private flooded(wallet: string): boolean {
+    const now = Date.now();
+    let s = this.spam.get(wallet);
+    if (!s || now - s.since > 60_000) this.spam.set(wallet, s = { since: now, count: 0 });
+    if (++s.count < FLOOD_PER_MINUTE) return false;
+    this.spam.delete(wallet);
+    this.mutedUntil.set(wallet, now + MUTE_MS);
+    return true;
   }
 
   start() {
@@ -50,8 +70,8 @@ export class LiveFeed {
       ws.close();
       if (!this.stopped) setTimeout(() => this.start(), 5000);
     };
-    const wallets = this.wallets;
-    ws.onopen = () => wallets.forEach((w, i) => {
+    const wallets = this.wallets, active = wallets.filter((w) => !this.muted(w));
+    ws.onopen = () => active.forEach((w, i) => {
       byRequest.set(i + 1, w);
       ws.send(JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "logsSubscribe", params: [{ mentions: [w] }, { commitment: "confirmed" }] }));
     });
@@ -63,10 +83,16 @@ export class LiveFeed {
       if (asked && typeof m.result === "number") {
         bySub.set(m.result, asked);
         // Tant que tous les abonnements ne sont pas confirmés, l'interrogation rapide continue.
-        this.connected = !ended && wallets === this.wallets && bySub.size === wallets.length;
+        this.connected = !ended && wallets === this.wallets && bySub.size === active.length;
       } else if (m.method === "logsNotification") {
         const w = bySub.get(m.params?.subscription ?? -1), v = m.params?.result?.value;
-        if (w && v?.signature) this.onActivity(w, v.signature, isSpam(v.err, v.logs ?? []));
+        if (!w || !v?.signature || this.muted(w)) return;
+        const spam = isSpam(v.err, v.logs ?? []);
+        this.onActivity(w, v.signature, spam);
+        if (spam && this.flooded(w)) {
+          ws.send(JSON.stringify({ jsonrpc: "2.0", id: 0, method: "logsUnsubscribe", params: [m.params!.subscription] }));
+          this.onFlood(w);
+        }
       }
     };
     ws.onerror = end;

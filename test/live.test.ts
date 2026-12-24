@@ -38,3 +38,19 @@ test("direct : les échecs et les simples envois ne coûtent rien, le reste est 
   assert.deepEqual([calls, cursors.W], [["getSignaturesForAddress", "getTransaction"], "c"], "seule la transaction jamais vue est lue");
   const broken = new WalletWatcher({ call: async () => { throw new Error("réseau"); } }, 1, 1); await assert.rejects(broken.read("W", "z", () => {}), /réseau/);
 });
+
+test("direct : un wallet bombardé est coupé du direct, une seule fois, sans gêner les autres", () => {
+  const real = globalThis.WebSocket; let ws!: any;
+  globalThis.WebSocket = class { static OPEN = 1; readyState = 1; sent: any[] = []; constructor() { ws = this; } send(s: string) { this.sent.push(JSON.parse(s)); } close() {} } as any;
+  try {
+    const floods: string[] = [], got: string[] = [], f = new LiveFeed("https://rpc", ["A", "B"], (w) => got.push(w)); f.onFlood = (w) => floods.push(w);
+    const msg = (o: object) => ws.onmessage({ data: JSON.stringify(o) }), alert = (subscription: number, err: unknown) => msg({ method: "logsNotification", params: { subscription, result: { value: { signature: "s", err, logs: [] } } } });
+    f.start(); ws.onopen(); msg({ id: 1, result: 70 }); msg({ id: 2, result: 71 });
+    for (let i = 0; i < 300; i++) alert(71, null); assert.deepEqual(floods, [], "un wallet très actif n'est pas bombardé");
+    for (let i = 0; i < 300; i++) alert(70, { x: 1 });
+    assert.deepEqual([floods, f.muted("A"), f.muted("B"), f.connected], [["A"], true, false, true]);
+    assert.deepEqual(ws.sent.at(-1), { jsonrpc: "2.0", id: 0, method: "logsUnsubscribe", params: [70] });
+    assert.equal(got.filter((w) => w === "A").length, 120);
+    f.watch(["A", "B"]); f.start(); ws.onopen(); assert.equal(ws.sent.length, 1, "reste coupé après une reconnexion"); msg({ id: 1, result: 80 }); assert.equal(f.connected, true); f.stop(); ws.onclose();
+  } finally { globalThis.WebSocket = real; }
+});
