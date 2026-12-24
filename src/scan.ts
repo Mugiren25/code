@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Config } from "./config.ts";
 import { NoRouteError, type Jupiter } from "./market.ts";
 import { PLATFORM_TOKENS, type Found } from "./questions.ts";
+import type { Rug } from "./rugcheck.ts";
 import { getMintInfo, riskyExtensions } from "./safety.ts";
 import type { Rpc } from "./solana.ts";
 
@@ -40,6 +41,7 @@ export interface Facts {
   mint: { mintAuthority: string | null; freezeAuthority: string | null; extensions: string[] } | null;
   lossPct: number | "no-route" | null;
   buyers: string[];
+  rug?: (Rug & { refused: boolean }) | null;
   /** Gain ou perte de chaque trade terminé du bot, en SOL. */
   results: number[];
 }
@@ -111,6 +113,12 @@ export function judge(t: TokenInfo, f: Facts, cfg: Config["safety"], stopLossPct
   else if (f.lossPct === null) add("warn", "Revente non testée");
   else add(f.lossPct > cfg.maxRoundTripLossPct ? "bad" : "good", `Acheter puis revendre 0,1 SOL tout de suite coûte ${fr(Math.max(0, f.lossPct), 1)} %`);
 
+  if (f.rug === null) add("warn", "RugCheck n'a pas répondu : risque de rug non vérifié");
+  else if (f.rug) {
+    const why = [...(f.rug.rugged ? ["déjà marqué comme rug"] : []), ...f.rug.dangers];
+    add(f.rug.refused ? "bad" : "good", `RugCheck : ${f.rug.score}/100 de risque${why.length ? `, ${why.join(", ")}` : f.rug.refused ? "" : ". Aucun piège connu, mais le prix peut quand même s'écrouler"}`);
+  }
+
   if (t.liquidity == null) add("warn", "Liquidité inconnue");
   else if (t.liquidity < cfg.minLiquidityUsd) add("bad", `Liquidité trop faible : ${fr(t.liquidity)} $ (minimum du bot : ${fr(cfg.minLiquidityUsd)} $)`);
   else add("good", `Liquidité : ${fr(t.liquidity)} $`);
@@ -151,9 +159,12 @@ export function judge(t: TokenInfo, f: Facts, cfg: Config["safety"], stopLossPct
     ...(d?.numTraders == null ? [] : [{ label: "Traders sur 24 h", value: fr(d.numTraders) }]),
     ...(t.holderCount == null ? [] : [{ label: "Détenteurs", value: fr(t.holderCount) }]),
     ...(t.organicScoreLabel ? [{ label: "Activité naturelle (Jupiter)", value: ({ low: "faible", medium: "moyenne", high: "forte" } as Record<string, string>)[t.organicScoreLabel] ?? "inconnue" }] : []),
+    ...(f.rug ? [{ label: "Risque de rug (RugCheck)", value: `${f.rug.score} / 100` }] : []),
+    ...(f.rug?.insidersPct == null ? [] : [{ label: "Tenu par des wallets liés", value: `${fr(f.rug.insidersPct, 1)} %` }]),
+    ...(f.rug?.lockedPct == null ? [] : [{ label: "Liquidité bloquée", value: `${fr(f.rug.lockedPct, 1)} %` }]),
     ...(t.launchpad ? [{ label: "Lancé sur", value: clean(t.launchpad, 20) }] : []),
   ];
-  const unknown = !f.others || !f.mint || f.lossPct === null;
+  const unknown = !f.others || !f.mint || f.lossPct === null || f.rug === null;
   const risk = danger >= 2 || (danger && !verified) || f.lossPct === "no-route" ? 3 : danger || unknown || !verified || warns >= 4 ? 2 : 1;
   return {
     risk: lossRisk(risk, f.lossPct, STAKE, "SOL", stopLossPct),
@@ -183,6 +194,7 @@ export interface ScanDeps {
   stopLossPct: number;
   results: () => number[];
   buyers: (mint: string) => string[];
+  rug?: (mint: string) => Promise<Rug & { refused: boolean }>;
   /** Vrai si le bot a une position ouverte : ses propres ventes passent d'abord. */
   trading: () => boolean;
 }
@@ -206,10 +218,10 @@ export function createScanner(d: ScanDeps) {
       const found = await search(ca).catch(() => { throw new Error("Jupiter ne répond pas. Réessaie dans une minute."); });
       const token = found.find((t) => t.id === ca);
       if (!token) throw new Error("Aucun token trouvé à cette adresse. Vérifie que c'est la CA, pas l'adresse d'un wallet ou d'une paire. S'il vient d'être créé, réessaie dans une minute.");
-      const [others, mint, lossPct] = await Promise.all([
-        search(token.symbol).catch(() => null), getMintInfo(d.rpc, ca).catch(() => null), roundTrip(ca),
+      const [others, mint, lossPct, rug] = await Promise.all([
+        search(token.symbol).catch(() => null), getMintInfo(d.rpc, ca).catch(() => null), roundTrip(ca), d.rug?.(ca).catch(() => null),
       ]);
-      return judge(token, { others, mint, lossPct, buyers: d.buyers(ca), results: d.results() }, d.safety, d.stopLossPct, Date.now());
+      return judge(token, { others, mint, lossPct, rug, buyers: d.buyers(ca), results: d.results() }, d.safety, d.stopLossPct, Date.now());
     } finally { busy = false; }
   };
 }

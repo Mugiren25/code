@@ -48,6 +48,12 @@ Quand les crédits RPC sont épuisés, ou sans réponse de Solana depuis 5 minut
 
 Les seuils se changent dans `config.json`, partie `questions` (`"enabled": false` pour tout couper). Un token vérifié par Jupiter passe les questions 1 et 3.
 
+## Risque de rug (RugCheck)
+
+Avant chaque achat sur Solana, et pour chaque CA collée, le bot demande l'avis de RugCheck.xyz : note de risque sur 100, part tenue par des wallets liés entre eux, liquidité bloquée. L'achat est refusé à partir de 40/100, si un piège grave est signalé (créateur qui a déjà fait des rugs, liquidité retirable…) ou si le site ne répond pas. Réglages : `rugcheck.maxScore` et `rugcheck.enabled` dans `config.json`.
+
+Une bonne note ne protège pas d'une chute : au moment du test, aucun des 119 tokens effondrés essayés n'était marqué comme rug.
+
 ## Argent, stop loss et take profit
 Par défaut, le bot règle seul la mise (10 % du solde) et la perte maximum du jour (15 % du solde), sans dépasser `config.json` ou les limites de l'activation réelle. Le stop loss et les take profit viennent de `config.json`. Sur la page, décoche « Le bot règle tout seul » pour tout choisir. La protection (`exit.protectAfterPct`) vend un trade qui a bien monté s'il revient au prix d'achat. Rien de tout ça n'empêche une perte. En mode réel, les dépôts et retraits sont détectés seuls quand aucun trade n'est ouvert.
 

@@ -40,6 +40,8 @@ export const ConfigSchema = z.strictObject({
     maxRise5mPct: z.number().positive().default(50),
     maxRiseSinceSignalPct: z.number().positive().default(30),
   }).prefault({}),
+  /** Avis de RugCheck.xyz, Solana seulement. Achat refusé à partir de cette note, ou si un piège grave est signalé. */
+  rugcheck: z.strictObject({ enabled: z.boolean().default(true), maxScore: z.number().min(1).max(100).default(40) }).prefault({}),
   narrative: z.strictObject({
     blockBelow: z.number().min(0).max(100).default(40),
     fullSizeFrom: z.number().min(0).max(100).default(70),

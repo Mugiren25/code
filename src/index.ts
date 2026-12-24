@@ -13,6 +13,7 @@ import { LiveFeed } from "./live.ts";
 import { getPairs, Jupiter } from "./market.ts";
 import { createNarrative } from "./narrative.ts";
 import { isAuto, loadReal, notReady, REAL_DIR, stopAuto } from "./real.ts";
+import { getRug, rugProblems, rugText } from "./rugcheck.ts";
 import { evaluateSafety, getSafetyFacts } from "./safety.ts";
 import { askCopies, dexSearches, gather } from "./questions.ts";
 import { asText, createScanner, age, searchJupiter } from "./scan.ts";
@@ -60,6 +61,7 @@ async function main() {
   const engine = new Engine(cfg, state, {
     getPairs,
     checkSafety: async (mint, pairs) => evaluateSafety(await getSafetyFacts(rpc, mint, pairs), cfg.safety),
+    askRug: async (mint) => { const r = await getRug(mint); return { problems: rugProblems(r, cfg.rugcheck), text: rugText(r) }; },
     askCopies: async (mint, pair) => askCopies(mint, pair, await gather([searchJupiter(jupiter, pair.symbol, mint), ...dexSearches(pair, "solana")]), cfg.questions, cfg.safety.minLiquidityUsd),
     narrative,
     quoteBuy: (m, s) => jupiter.buy(m, s),
@@ -115,6 +117,7 @@ async function main() {
   const history = new History(join(real ? REAL_DIR : "data", "ca.json"), log);
   const scan = createScanner({
     jupiter, rpc, safety: cfg.safety, get stopLossPct() { return cfg.exit.stopLossPct; }, results: () => screen.results(), trading: () => Object.keys(state.positions).length > 0,
+    rug: async (mint) => { const r = await getRug(mint); return { ...r, refused: rugProblems(r, cfg.rugcheck).length > 0 }; },
     buyers: (mint) => (state.signals[mint] ?? []).map((s) => labelOf(s.wallet)),
   });
   const check = async (text: string) => { const r = await scan(text); history.add(r); return r; };

@@ -32,6 +32,8 @@ export interface Deps {
   checkSafety(mint: string, pairs: Pair[]): Promise<string[]>;
   /** Copies, créateur et bonne version. Une erreur bloque l'achat. */
   askCopies?(mint: string, pair: Pair): Promise<Answers>;
+  /** Avis d'un site spécialisé dans les rugs. Une erreur bloque l'achat. */
+  askRug?(mint: string): Promise<Answers>;
   /** null = pas de clé API. */
   narrative: ((pair: Pair) => Promise<NarrativeResult>) | null;
   quoteBuy(mint: string, sol: number): Promise<bigint>;
@@ -251,8 +253,9 @@ export class Engine {
       if (price.length) return this.reject(mint, name, price.join(" ; "));
       const problems = await this.d.checkSafety(mint, pairs);
       if (problems.length) return this.reject(mint, name, problems.join(" ; "));
-      const copies = q.enabled ? await this.d.askCopies?.(mint, pair) : undefined;
-      if (copies?.problems.length) return this.reject(mint, name, copies.problems.join(" ; "));
+      const [rug, copies] = await Promise.all([this.cfg.rugcheck.enabled ? this.d.askRug?.(mint) : undefined, q.enabled ? this.d.askCopies?.(mint, pair) : undefined]);
+      const found = [...(rug?.problems ?? []), ...(copies?.problems ?? [])];
+      if (found.length) return this.reject(mint, name, found.join(" ; "));
 
       const n = await this.rateNarrative(pair);
       if (n.score !== null && n.score < this.cfg.narrative.blockBelow) return this.reject(mint, name, n.text);
@@ -272,7 +275,7 @@ export class Engine {
 
       const buyers = this.liveBuyers(mint);
       const cost = size + this.cfg.costs.networkFeeSol;
-      const reason = `${buyers.map((w) => this.labels.get(w) ?? w).join(", ")} ont acheté. ${copies ? `${copies.text} ` : ""}${n.text}`;
+      const reason = `${buyers.map((w) => this.labels.get(w) ?? w).join(", ")} ont acheté. ${rug ? `${rug.text} ` : ""}${copies ? `${copies.text} ` : ""}${n.text}`;
       if (this.d.live) return await this.track(this.liveBuy(this.d.live, mint, size, { at: this.d.now(), name, costSol: cost, buyers, reason }));
       this.open(mint, { at: this.d.now(), name, costSol: cost, buyers, reason }, raw, cost, back * keep);
     } catch (e) {
