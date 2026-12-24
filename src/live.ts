@@ -33,7 +33,8 @@ export class LiveFeed {
       ws.close();
       if (!this.stopped) setTimeout(() => this.start(), 5000);
     };
-    ws.onopen = () => this.wallets.forEach((w, i) => {
+    const wallets = this.wallets;
+    ws.onopen = () => wallets.forEach((w, i) => {
       byRequest.set(i + 1, w);
       ws.send(JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "logsSubscribe", params: [{ mentions: [w] }, { commitment: "confirmed" }] }));
     });
@@ -45,7 +46,7 @@ export class LiveFeed {
       if (asked && typeof m.result === "number") {
         bySub.set(m.result, asked);
         // Tant que tous les abonnements ne sont pas confirmés, l'interrogation rapide continue.
-        this.connected = bySub.size === this.wallets.length;
+        this.connected = !ended && wallets === this.wallets && bySub.size === wallets.length;
       } else if (m.method === "logsNotification") {
         const w = bySub.get(m.params?.subscription ?? -1);
         if (w) this.onActivity(w);
@@ -54,6 +55,9 @@ export class LiveFeed {
     ws.onerror = end;
     ws.onclose = end;
   }
+
+  /** Change la liste : la connexion est refaite, et la lecture rapide prend le relais en attendant. */
+  watch(wallets: string[]) { this.wallets = wallets; this.connected = false; this.ws?.close(); }
 
   stop() { this.stopped = true; this.ws?.close(); }
 }

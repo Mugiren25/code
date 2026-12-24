@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { loadConfig, loadEnv } from "./config.ts";
+import { TrackedList } from "./tracked.ts";
 import { checkWallet, LimitsSchema, notReady, REAL_DIR, saveReal, summarize } from "./real.ts";
 import { Rpc } from "./solana.ts";
 import { Store } from "./store.ts";
@@ -40,7 +41,9 @@ async function main() {
   }
   console.log("\nColle la clé privée du compte RÉSERVÉ AU BOT. Jamais celle de ton wallet principal, jamais les 12 mots.");
   const secret = await ask("Clé privée (rien ne s'affiche, c'est normal) : ", true);
-  const wallet = await checkWallet(secret, loadConfig().wallets.map((w) => w.address), new Rpc(loadEnv().rpcUrl));
+  const cfg = loadConfig();
+  new TrackedList(cfg); // ajoute les wallets choisis sur la page
+  const wallet = await checkWallet(secret, cfg.wallets.map((w) => w.address), new Rpc(loadEnv().rpcUrl));
   const limits = LimitsSchema.parse({});
   console.log(`\nAdresse : ${wallet.address}\nSolde : ${wallet.balance.toFixed(4)} SOL`);
   console.log(`Limites : ${limits.positionSol} SOL maximum par achat (${limits.positionSol / 2} sans clé Claude), ${limits.maxPositions} positions, achats bloqués après ${limits.maxDailyLossSol} SOL perdus dans la journée.`);

@@ -40,7 +40,7 @@ test("tableau de bord : bilan et activit√© des wallets viennent des vraies donn√
   board.trade({ wallet: "A".repeat(40), side: "buy", at: 5 });
   board.trade({ wallet: "A".repeat(40), side: "sell", at: 3 });
   assert.deepEqual(board.snapshot(engine, cfg, false, true, false).walletList, [
-    { label: "A", at: 5, buys: 1, sells: 1 }, { label: "B", at: 0, buys: 0, sells: 0 },
+    { address: cfg.wallets[0]!.address, label: "A", at: 5, buys: 1, sells: 1 }, { address: cfg.wallets[1]!.address, label: "B", at: 0, buys: 0, sells: 0 },
   ]);
 });
 

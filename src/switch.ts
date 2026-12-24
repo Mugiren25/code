@@ -23,7 +23,7 @@ export const NOTICE_MS = 120_000
 
 export class RealSetup {
   status: RealStatus = { active: false, address: null, limits: LimitsSchema.parse({}), problem: null, auto: false, autoProblem: null, switchAt: null };
-  private d: { rpc: Pick<Rpc, "call">; tracked: string[]; entries: () => Entry[]; dir?: string };
+  private d: { rpc: Pick<Rpc, "call">; readonly tracked: string[]; entries: () => Entry[]; dir?: string };
   constructor(d: RealSetup["d"]) { this.d = d; this.refresh(); }
   private get dir() { return this.d.dir ?? REAL_DIR; }
 

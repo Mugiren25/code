@@ -21,6 +21,7 @@ test("direct : connecté une fois tous les wallets confirmés, puis relie chaque
     msg({ id: 2, result: 71 }); assert.equal(f.connected, true);
     msg({ method: "logsNotification", params: { subscription: 71 } });
     assert.deepEqual(got, ["B"]);
+    f.watch(["A", "B", "C"]); assert.equal(f.connected, false); msg({ id: 2, result: 71 }); assert.equal(f.connected, false, "l'ancienne connexion ne compte plus");
     f.stop(); ws.onclose(); assert.equal(f.connected, false);
   } finally { globalThis.WebSocket = real; }
 });

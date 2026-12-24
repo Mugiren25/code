@@ -1,4 +1,5 @@
 telegram.json*
+/wallets.json*
 node_modules/
 data/
 data-live/

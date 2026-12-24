@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { ChainBot } from "./chainbot.ts";
 import { Charts } from "./charts.ts";
 import { loadConfig, loadEnv } from "./config.ts";
+import { readEvery, TrackedList } from "./tracked.ts";
 import { Engine } from "./engine.ts";
 import { CHAINS } from "./evm.ts";
 import { NotFoundError } from "./evmscan.ts";
@@ -33,6 +34,7 @@ async function main() {
   const waiting = real && isAuto() ? notReady(new Board(join("data", "trades.jsonl")).history()) : [];
   if (waiting.length) throw new Error(`Le passage automatique en argent réel attend encore : ${waiting.join(" ; ")}. Lance la simulation.`);
   // Le moteur change sa copie quand on règle la mise ou le stop loss sur la page.
+  const tracked = new TrackedList(base);
   const cfg = structuredClone(!real ? base : {
     ...base,
     entry: { ...base.entry, positionSol: real.limits.positionSol, maxPositions: real.limits.maxPositions },
@@ -79,7 +81,7 @@ async function main() {
   let stopping = false, exitCode = 0;
   // Le lanceur Windows relance le bot dans l'autre mode quand il voit ces codes.
   const SWITCH = { real: 42, simulation: 43 };
-  const setup = real ? undefined : new RealSetup({ rpc, tracked: cfg.wallets.map((w) => w.address), entries: () => screen.history() });
+  const setup = real ? undefined : new RealSetup({ rpc, get tracked() { return cfg.wallets.map((w) => w.address); }, entries: () => screen.history() });
   const changeMode = async (to: "real" | "simulation") => {
     if (to === "real" && !setup?.status.active) throw new Error("Active d'abord le mode réel.");
     if (to === "simulation" && (Object.keys(state.positions).length || Object.keys(state.pendingBuys ?? {}).length)) throw new Error("Il reste des positions ouvertes. Clique sur « Tout vendre » et attends que ce soit fini.");
@@ -101,11 +103,11 @@ async function main() {
     log(engine.status());
     void phone.send([engine.status(), ...others.filter((o) => c === "status" && o.active).map((o) => `${o.chain.name}\n${o.engine.status()}`)].join("\n\n"));
   };
-  const labels = new Map(cfg.wallets.map((w) => [w.address, w.label]));
+  const labelOf = (address: string) => cfg.wallets.find((w) => w.address === address)?.label ?? address.slice(0, 4);
   const history = new History(join(real ? REAL_DIR : "data", "ca.json"), log);
   const scan = createScanner({
     jupiter, rpc, safety: cfg.safety, get stopLossPct() { return cfg.exit.stopLossPct; }, results: () => screen.results(), trading: () => Object.keys(state.positions).length > 0,
-    buyers: (mint) => (state.signals[mint] ?? []).map((s) => labels.get(s.wallet) ?? s.wallet.slice(0, 4)),
+    buyers: (mint) => (state.signals[mint] ?? []).map((s) => labelOf(s.wallet)),
   });
   const check = async (text: string) => { const r = await scan(text); history.add(r); return r; };
   /** Une adresse 0x ne dit pas son réseau : on essaie chacun. */
@@ -146,6 +148,9 @@ async function main() {
     log(`Demande depuis le tableau de bord : ${{ pause: "pause", resume: "reprise", panic: "tout vendre" }[a]}`);
     void (a === "panic" ? engine.panic() : onCommand(a)).catch((e) => log((e as Error).message));
   }, log, {
+    "wallet-add": async (text) => tracked.add(text, rpc, real?.wallet.address ?? setup?.status.address ?? undefined),
+    "wallet-remove": async (address) => tracked.remove(address, new Set([...Object.values(state.positions), ...Object.values(state.pendingBuys ?? {})].flatMap((p) => p.buyers))),
+    "wallet-agree": async (text) => tracked.agree(text),
     "chain-wallets": async (text, id) => chosen(id).setWallets(text),
     "chain-on": async (_text, id) => chosen(id).activate(),
     "phone-on": (token) => phone.connect(token), "phone-off": () => phone.disconnect(),
@@ -163,23 +168,37 @@ async function main() {
     } : { "go-simulation": () => changeMode("simulation") }),
   });
 
-  const follow = async (address: string, label: string) => {
-    while (!stopping) {
+  const following = new Set<string>(), isTracked = (address: string) => cfg.wallets.some((w) => w.address === address);
+  const follow = async (address: string) => {
+    if (following.has(address)) return;
+    following.add(address);
+    while (!stopping && isTracked(address)) {
       active.delete(address);
       const before = state.cursors[address];
       try {
         await watcher.poll(address, state.cursors, (t) => {
-          screen.trade(t); charts.mark(t.mint, t.at, t.side, label);
+          if (!isTracked(address)) return; // enlevé pendant la lecture
+          screen.trade(t); charts.mark(t.mint, t.at, t.side, labelOf(address));
           void engine.onTrade(t).catch((e) => log(`Analyse : ${(e as Error).message}`));
         });
-      } catch (e) { log(`Wallet ${label} : ${(e as Error).message}`); }
+      } catch (e) { log(`Wallet ${labelOf(address)} : ${(e as Error).message}`); }
       if (active.has(address)) { await sleep(1000); continue; }
-      // En direct, une lecture par minute suffit comme filet de sécurité. Sinon on interroge en boucle.
+      // En direct, une lecture de temps en temps suffit comme filet de sécurité. Sinon on interroge en boucle.
       // Juste après un signal sans nouvelle transaction visible, le RPC est en retard : on relit vite.
-      const seconds = woken.delete(address) && state.cursors[address] === before ? 2 : live.connected ? 60 : cfg.pollSeconds;
+      const seconds = woken.delete(address) && state.cursors[address] === before ? 2 : readEvery(cfg.wallets.length, live.connected, cfg.pollSeconds);
       await Promise.race([sleep(seconds * 1000), new Promise<void>((r) => wake.set(address, () => { woken.add(address); r(); }))]);
       wake.delete(address);
     }
+    following.delete(address);
+    if (!stopping) delete state.cursors[address]; // rajouté plus tard, il repartira de ce moment-là
+  };
+  tracked.onChange = () => {
+    cfg.wallets = base.wallets; cfg.entry.minWallets = base.entry.minWallets;
+    engine.relabel();
+    live.watch(cfg.wallets.map((w) => w.address));
+    for (const [address, run] of wake) if (!isTracked(address)) run();
+    for (const w of cfg.wallets) void follow(w.address);
+    log(`${cfg.wallets.length} wallets suivis, ${cfg.entry.minWallets} d'accord pour acheter`);
   };
 
   await Promise.all([
@@ -200,7 +219,7 @@ async function main() {
     }),
     (async () => { while (!stopping) await sleep(500); live.stop(); web.close(); web.closeAllConnections(); await engine.close(); await Promise.all(others.map((o) => o.close())); store.save(state); process.exit(exitCode); })(),
     // Chaque wallet a sa boucle : un wallet en erreur ne bloque pas les autres.
-    ...cfg.wallets.map((w) => follow(w.address, w.label)),
+    ...cfg.wallets.map((w) => follow(w.address)),
     ...others.flatMap((o) => o.loops().map(([name, seconds, run]) => loop(`${o.chain.name}, ${name}`, seconds, run))),
   ]);
 }
