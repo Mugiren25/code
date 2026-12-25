@@ -54,6 +54,15 @@ Avant chaque achat sur Solana, et pour chaque CA collée, le bot demande l'avis 
 
 Une bonne note ne protège pas d'une chute : au moment du test, aucun des 119 tokens effondrés essayés n'était marqué comme rug.
 
+## Note des wallets
+Pour chaque wallet, la page donne le résultat moyen des trades du bot quand il l'a suivi, en % de la mise, sur les 50 derniers. Si plusieurs wallets ont déclenché un achat, le résultat compte pour chacun. Avant 10 trades, pas de jugement. À −5 % de moyenne ou pire, la note est mauvaise : si au moins la moitié des acheteurs sont dans ce cas, la mise est divisée par deux. À −15 % ou pire après 20 trades, la page conseille d'enlever le wallet, sans jamais le faire seule. En argent réel, les trades de la simulation comptent aussi.
+
+## Suivi des tokens refusés
+Le bot relit le prix 1 h et 24 h après chaque refus (`data/refused.json`). −30 % ou pire = perte évitée, +50 % ou plus = gain raté. C'est une indication : le stop loss ou un take profit aurait pu vendre avant. Bot éteint à ce moment-là ou prix introuvable : le résultat reste inconnu. Une liquidité tombée sous 1000 $ compte comme une perte totale.
+
+## Bilan du soir
+Chaque soir à 21 h, heure de l'ordinateur, Telegram reçoit les gains et pertes, le meilleur wallet, le pire trade et le résultat des refus. Ordinateur éteint : le bilan part au démarrage suivant. Autre heure : `dailyReportHour` dans `config.json`.
+
 ## Argent, stop loss et take profit
 Par défaut, le bot règle seul la mise (10 % du solde) et la perte maximum du jour (15 % du solde), sans dépasser `config.json` ou les limites de l'activation réelle. Le stop loss et les take profit viennent de `config.json`. Sur la page, décoche « Le bot règle tout seul » pour tout choisir. La protection (`exit.protectAfterPct`) vend un trade qui a bien monté s'il revient au prix d'achat. Rien de tout ça n'empêche une perte. En mode réel, les dépôts et retraits sont détectés seuls quand aucun trade n'est ouvert.
 

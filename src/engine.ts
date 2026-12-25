@@ -4,6 +4,7 @@ import { sleep } from "./http.ts";
 import { dayOf } from "./store.ts";
 import { UncertainError } from "./trader.ts";
 import { askPrice, type Answers } from "./questions.ts";
+import type { Filter } from "./refused.ts";
 import type { NarrativeResult, Pair, PendingBuy, Position, State, WalletTrade } from "./types.ts";
 
 const MIN = 60_000;
@@ -36,6 +37,8 @@ export interface Deps {
   askRug?(mint: string): Promise<Answers>;
   /** null = pas de clé API. */
   narrative: ((pair: Pair) => Promise<NarrativeResult>) | null;
+  /** Wallets suivis qui font perdre de l'argent au bot, d'après ses propres trades. */
+  weakWallets?(): Set<string>;
   quoteBuy(mint: string, sol: number): Promise<bigint>;
   quoteSell(mint: string, raw: bigint): Promise<number>;
   save(state: State): void;
@@ -228,11 +231,11 @@ export class Engine {
     return null;
   }
 
-  private reject(mint: string, name: string, why: string, waitMs = this.cfg.entry.cooldownMinutes * MIN) {
+  private reject(mint: string, name: string, why: string, filters: Filter[] = [], waitMs = this.cfg.entry.cooldownMinutes * MIN) {
     this.state.cooldowns[mint] = this.d.now() + waitMs;
     this.d.save(this.state);
     this.d.log(`Refusé ${name} (${mint}) : ${why}`);
-    this.d.journal({ type: "reject", at: this.d.now(), mint, name, why });
+    this.d.journal({ type: "reject", at: this.d.now(), mint, name, why, ...(filters.length ? { filters } : {}) });
   }
 
   private async tryEnter(mint: string) {
@@ -245,21 +248,23 @@ export class Engine {
     try {
       const pairs = await this.d.getPairs(mint);
       const pair = pairs[0];
-      if (!pair) return this.reject(mint, name, "aucune pool connue", RETRY_AFTER_ERROR_MS);
+      if (!pair) return this.reject(mint, name, "aucune pool connue", [], RETRY_AFTER_ERROR_MS);
       name = pair.symbol.replace(/\s+/g, " ").slice(0, 30);
       const q = this.cfg.questions;
       await this.setPrice(mint, pairs);
       const price = q.enabled ? askPrice(pair, this.state.firstFdv?.[mint] ?? null, q) : [];
-      if (price.length) return this.reject(mint, name, price.join(" ; "));
+      if (price.length) return this.reject(mint, name, price.join(" ; "), ["price"]);
       const problems = await this.d.checkSafety(mint, pairs);
-      if (problems.length) return this.reject(mint, name, problems.join(" ; "));
+      if (problems.length) return this.reject(mint, name, problems.join(" ; "), ["safety"]);
       const [rug, copies] = await Promise.all([this.cfg.rugcheck.enabled ? this.d.askRug?.(mint) : undefined, q.enabled ? this.d.askCopies?.(mint, pair) : undefined]);
       const found = [...(rug?.problems ?? []), ...(copies?.problems ?? [])];
-      if (found.length) return this.reject(mint, name, found.join(" ; "));
+      if (found.length) return this.reject(mint, name, found.join(" ; "), [...(rug?.problems.length ? ["rug" as const] : []), ...(copies?.problems.length ? ["copies" as const] : [])]);
 
       const n = await this.rateNarrative(pair);
-      if (n.score !== null && n.score < this.cfg.narrative.blockBelow) return this.reject(mint, name, n.text);
-      const size = n.score !== null && n.score >= this.cfg.narrative.fullSizeFrom ? full : full / 2;
+      if (n.score !== null && n.score < this.cfg.narrative.blockBelow) return this.reject(mint, name, n.text, ["narrative"]);
+      const signed = this.liveBuyers(mint), weak = this.d.weakWallets?.(), bad = signed.filter((w) => weak?.has(w));
+      const careful = bad.length > 0 && bad.length * 2 >= signed.length;
+      const size = (n.score !== null && n.score >= this.cfg.narrative.fullSizeFrom ? full : full / 2) / (careful ? 2 : 1);
 
       const keep = 1 - this.cfg.costs.slippagePct / 100;
       const quoted = await this.d.quoteBuy(mint, size);
@@ -267,7 +272,7 @@ export class Engine {
       if (raw <= 0n) return this.reject(mint, name, "quantité nulle");
       const back = await this.d.quoteSell(mint, quoted);
       const loss = (1 - back / size) * 100;
-      if (loss > this.cfg.safety.maxRoundTripLossPct) return this.reject(mint, name, `aller-retour trop coûteux (${loss.toFixed(1)}%)`);
+      if (loss > this.cfg.safety.maxRoundTripLossPct) return this.reject(mint, name, `aller-retour trop coûteux (${loss.toFixed(1)}%)`, ["resale"]);
 
       // L'analyse a pris du temps : un wallet a pu revendre, ou la pause être demandée.
       const late = this.blocker(mint, size);
@@ -275,11 +280,11 @@ export class Engine {
 
       const buyers = this.liveBuyers(mint);
       const cost = size + this.cfg.costs.networkFeeSol;
-      const reason = `${buyers.map((w) => this.labels.get(w) ?? w).join(", ")} ont acheté. ${rug ? `${rug.text} ` : ""}${copies ? `${copies.text} ` : ""}${n.text}`;
+      const reason = `${buyers.map((w) => this.labels.get(w) ?? w).join(", ")} ont acheté. ${rug ? `${rug.text} ` : ""}${copies ? `${copies.text} ` : ""}${n.text}${careful ? ` Mise divisée par deux : ${bad.map((w) => this.labels.get(w) ?? w).join(", ")} fait perdre de l'argent au bot.` : ""}`;
       if (this.d.live) return await this.track(this.liveBuy(this.d.live, mint, size, { at: this.d.now(), name, costSol: cost, buyers, reason }));
       this.open(mint, { at: this.d.now(), name, costSol: cost, buyers, reason }, raw, cost, back * keep);
     } catch (e) {
-      this.reject(mint, name, `vérification impossible : ${errText(e)}`, e instanceof NoRouteError ? undefined : RETRY_AFTER_ERROR_MS);
+      this.reject(mint, name, `vérification impossible : ${errText(e)}`, e instanceof NoRouteError ? ["resale"] : [], e instanceof NoRouteError ? undefined : RETRY_AFTER_ERROR_MS);
     } finally {
       this.entering.delete(mint);
     }
@@ -295,7 +300,7 @@ export class Engine {
     };
     delete this.state.pendingBuys?.[mint];
     this.d.save(this.state);
-    this.d.journal({ type: "buy", at: this.d.now(), mint, name: b.name, costSol, reason: b.reason });
+    this.d.journal({ type: "buy", at: this.d.now(), mint, name: b.name, costSol, buyers: b.buyers, reason: b.reason });
     this.d.notify(`${this.tag} Achat ${b.name} : ${this.sum(costSol)}\n${b.reason}\n${mint}`);
   }
 
@@ -518,7 +523,7 @@ export class Engine {
     }
     this.d.save(this.state);
     this.d.journal(done
-      ? { type: "close", at: this.d.now(), mint: p.mint, name: p.symbol, proceedsSol: proceeds, costSol: p.costSol, pnlSol: pnl, openedAt: p.openedAt, why }
+      ? { type: "close", at: this.d.now(), mint: p.mint, name: p.symbol, proceedsSol: proceeds, costSol: p.costSol, pnlSol: pnl, openedAt: p.openedAt, buyers: p.buyers, why }
       : { type: "partial", at: this.d.now(), mint: p.mint, name: p.symbol, proceedsSol: proceeds, why });
     this.d.notify(`${this.tag} ${done ? "Vente" : "Vente partielle"} ${p.symbol} : ${this.sum(proceeds)}\nRaison : ${why}${done ? `\nRésultat : ${this.signed(pnl)}` : ""}`);
   }

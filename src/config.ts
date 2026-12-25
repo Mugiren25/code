@@ -54,6 +54,8 @@ export const ConfigSchema = z.strictObject({
     networkFeeSol: z.number().min(0).default(0.002),
   }).prefault({}),
   pollSeconds: z.number().min(1).default(5),
+  /** Heure du bilan sur Telegram, à l'heure de l'ordinateur. */
+  dailyReportHour: z.number().int().min(0).max(23).default(21),
 }).superRefine((c, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: "custom", message });
   const distinct = new Set(c.wallets.map((w) => w.address)).size;

@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { z } from "zod";
 import { Charts } from "./charts.ts";
 import type { Config } from "./config.ts";
+import { dayData, dayText, type Period } from "./daily.ts";
 import { Engine, type Deps } from "./engine.ts";
 import { EvmMarket, EvmRpc, EvmWatcher, type EvmChain } from "./evm.ts";
 import { createEvmScanner } from "./evmscan.ts";
 import { History } from "./history.ts";
 import { askCopies, dexSearches, gather } from "./questions.ts";
+import { dexQuotes, Refused } from "./refused.ts";
 import type { Report } from "./scan.ts";
 import { newState, Store } from "./store.ts";
 import { SUGGESTED } from "./suggested.ts";
@@ -57,6 +59,7 @@ export class ChainBot {
   private watcher: EvmWatcher;
   private path: string;
   private history: History;
+  private refused: Refused;
   private scan: (text: string) => Promise<Report>;
   private narrativeOn: boolean;
   private okAt = 0;
@@ -79,13 +82,14 @@ export class ChainBot {
     const market = new EvmMarket(chain);
     this.watcher = new EvmWatcher(new EvmRpc(o.rpcUrl || chain.rpc, `Réseau ${chain.name}`), chain);
     this.charts = new Charts(log, { dex: chain.dex, gecko: chain.gecko });
+    this.refused = new Refused(join(dir, "refused.json"), dexQuotes(chain.dex), log);
     // En pause au départ : le bot observe, et ne trade qu'après le clic sur « Activer les trades auto ».
     const state = this.store.load() ?? { ...newState(chain.start, Date.now()), paused: true };
     this.engine = new Engine(this.cfg, state, {
       getPairs: (m) => market.getPairs(m), checkSafety: (m, p) => market.check(m, p, this.cfg.safety),
       askCopies: async (m, p) => askCopies(m, p, await gather(dexSearches(p, chain.dex)), this.cfg.questions, this.cfg.safety.minLiquidityUsd), narrative: o.narrative,
       quoteBuy: (m, s) => market.buy(m, s), quoteSell: (m, r) => market.sell(m, r),
-      save: (s) => this.store.save(s), journal: (e) => { this.store.journal(e); this.board.journal(e); },
+      save: (s) => this.store.save(s), journal: (e) => { this.store.journal(e); this.board.journal(e); this.refused.note(e); }, weakWallets: () => this.board.weak(this.cfg.wallets),
       notify: (text) => { log(text); o.send?.(`${chain.name}\n${text}`); }, log, now: Date.now, unit: chain.unit,
     });
     this.history = new History(join(dir, "ca.json"), log);
@@ -166,13 +170,16 @@ export class ChainBot {
     return [
       ["Wallets", this.chain.pollSeconds, () => this.readWallets()], ["Positions", 5, () => this.engine.tick()],
       ["Prix des charts", 6, () => this.charts.prices(drawn())], ["Historique des charts", 3, () => this.charts.history(drawn())],
+      ["Suivi des refus", 20, () => this.refused.tick()],
     ];
   }
+  /** Partie de ce réseau dans le bilan du soir. */
+  evening(p: Period) { return { name: this.chain.name, text: dayText(dayData(this.engine, this.cfg, this.board, this.refused, this.chain.unit, p), p) }; }
   async close() { await this.engine.close(); this.store.save(this.engine.state); }
 
   snapshot() {
     return {
-      ...this.board.snapshot(this.engine, this.cfg, false, Date.now() - this.okAt < 60_000, this.narrativeOn, this.charts, undefined, undefined, this.history.list), missing: [],
+      ...this.board.snapshot(this.engine, this.cfg, false, Date.now() - this.okAt < 60_000, this.narrativeOn, this.charts, undefined, undefined, this.history.list, undefined, this.refused), missing: [],
       chain: { id: this.chain.id, name: this.chain.name, unit: this.chain.unit },
       evm: { wallets: this.cfg.wallets, problem: this.problem, suggested: SUGGESTED[this.chain.id] ?? [] },
     };

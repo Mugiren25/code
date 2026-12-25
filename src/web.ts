@@ -10,11 +10,13 @@ import { gainPct, type Engine } from "./engine.ts";
 import type { Flow } from "./flow.ts";
 import type { Check } from "./history.ts";
 import { notReady } from "./real.ts";
+import type { Refused } from "./refused.ts";
 import type { Entry } from "./report.ts";
+import { isWeak, walletScores } from "./scores.ts";
 import type { RealStatus } from "./switch.ts";
 
 export type Action = "pause" | "resume" | "panic" | "follow" | "unfollow";
-export interface JournalEntry extends Entry { mint?: string; name?: string; proceedsSol?: number; reason?: string }
+export interface JournalEntry extends Entry { mint?: string; name?: string; proceedsSol?: number; reason?: string; buyers?: string[]; filters?: string[] }
 
 const mean = (l: number[]) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : null);
 export function stats(pnls: number[]) {
@@ -52,12 +54,17 @@ export class Board {
       .map((e) => ({ at: e.at ?? 0, side: e.type === "buy" ? "buy" as const : "sell" as const, who: "Bot", bot: true }));
   }
 
-  history(): Entry[] { return this.entries; }
+  history(): JournalEntry[] { return this.entries; }
+  /** Trades de la simulation, pour noter les wallets aussi en argent réel. */
+  past: JournalEntry[] = [];
+  scores(wallets: { address: string; label: string }[]) { return walletScores([...this.past, ...this.entries], wallets); }
+  weak(wallets: { address: string; label: string }[]) { return new Set([...this.scores(wallets)].flatMap(([a, s]) => (isWeak(s) ? [a] : []))); }
   /** Gain ou perte de chaque trade terminé, en SOL. */
   results() { return this.entries.flatMap((e) => (e.type === "close" && e.pnlSol !== undefined ? [e.pnlSol] : [])); }
   private lastAt(type: string) { return this.entries.findLast((e) => e.type === type)?.at ?? 0; }
 
-  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean, charts?: Charts, wallet?: string, flow?: Flow, checks: Check[] = [], setup?: RealStatus) {
+  snapshot(engine: Engine, cfg: Config, real: boolean, live: boolean, narrativeOn: boolean, charts?: Charts, wallet?: string, flow?: Flow, checks: Check[] = [], setup?: RealStatus, refused?: Refused) {
+    const scores = this.scores(cfg.wallets);
     const s = engine.state, now = Date.now(), since = now - cfg.entry.windowMinutes * 60_000;
     const label = new Map(cfg.wallets.map((w) => [w.address, w.label]));
     const names = (list: string[]) => list.map((w) => label.get(w) ?? w.slice(0, 4));
@@ -72,7 +79,7 @@ export class Board {
         ...engine.settings(), positionSol: cfg.entry.positionSol, stopLossPct: cfg.exit.stopLossPct, takeProfits: cfg.exit.takeProfits, maxHoldMinutes: cfg.exit.maxHoldMinutes, safety: cfg.safety, questions: cfg.questions,
         maxDailyLossSol: cfg.risk.maxDailyLossSol, narrativeOn, narratives: s.day.narratives, narrativeMax: cfg.narrative.maxPerDay,
       },
-      walletList: cfg.wallets.map((w) => ({ address: w.address, label: w.label, ...(this.seen.get(w.address) ?? { at: 0, buys: 0, sells: 0 }) })),
+      walletList: cfg.wallets.map((w) => ({ address: w.address, label: w.label, ...(this.seen.get(w.address) ?? { at: 0, buys: 0, sells: 0 }), score: scores.get(w.address) ?? null })),
       stats: stats(closes.map((e) => e.pnlSol!)),
       lastBuyAt: this.lastAt("buy"), lastExitAt: Math.max(this.lastAt("close"), this.lastAt("partial")), lastRejectAt: this.lastAt("reject"),
       positions: Object.values(s.positions).map((p) => ({
@@ -85,7 +92,8 @@ export class Board {
       closed: closes.length, won: closes.filter((e) => e.pnlSol! > 0).length, curve: curve.slice(-500),
       trades: closes.slice(-50).reverse().map((e) => ({ at: e.at, mint: e.mint, name: e.name, cost: e.costSol, pnl: e.pnlSol, why: e.why })),
       rejected: this.entries.reduce((n, e) => n + (e.type === "reject" ? 1 : 0), 0),
-      rejects: this.entries.filter((e) => e.type === "reject").slice(-12).reverse().map((e) => ({ at: e.at, mint: e.mint, name: e.name, why: e.why })),
+      rejects: this.entries.filter((e) => e.type === "reject").slice(-12).reverse().map((e) => ({ at: e.at, mint: e.mint, name: e.name, why: e.why, after: refused?.of(e.mint) ?? null })),
+      refused: refused?.view() ?? null,
       feed: this.feed.slice(0, 30), flow: flow?.view() ?? null, checks, setup: setup ?? null,
       charts: charts?.view(this.chartMints(engine, charts), (m) => this.botMarks(m), now) ?? [],
     };

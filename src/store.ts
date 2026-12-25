@@ -12,6 +12,18 @@ export function newState(startingSol: number, now: number): State {
   };
 }
 
+/** Écrit à côté puis renomme : une coupure ne laisse jamais un fichier à moitié écrit. */
+export function writeSafe(path: string, text: string) {
+  writeFileSync(path + ".tmp", text);
+  for (let attempt = 0; ; attempt++) {
+    try { return renameSync(path + ".tmp", path); }
+    catch (e) { // sous Windows, un antivirus peut tenir le fichier un court instant
+      if (attempt >= 5) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+}
+
 export class Store {
   private dir: string;
   constructor(dir = "data") {
@@ -32,17 +44,7 @@ export class Store {
     }
   }
 
-  /** Écrit à côté puis renomme : une coupure ne laisse jamais un fichier à moitié écrit. */
-  save(state: State) {
-    writeFileSync(this.statePath + ".tmp", JSON.stringify(state, null, 2));
-    for (let attempt = 0; ; attempt++) {
-      try { return renameSync(this.statePath + ".tmp", this.statePath); }
-      catch (e) { // sous Windows, un antivirus peut tenir le fichier un court instant
-        if (attempt >= 5) throw e;
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-      }
-    }
-  }
+  save(state: State) { writeSafe(this.statePath, JSON.stringify(state, null, 2)); }
 
   journal(entry: object) { appendFileSync(this.journalPath, JSON.stringify(entry) + "\n"); }
 

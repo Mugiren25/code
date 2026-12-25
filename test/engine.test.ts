@@ -208,3 +208,18 @@ test("protection : un trade qui a bien monté est vendu s'il revient au prix d'a
   };
   assert.match((await run(1.3, 25))!, /protection/); assert.equal(await run(1.2, 25), undefined); assert.equal(await run(1.3, 0), undefined);
 });
+
+test("wallets qui font perdre : mise divisée par deux dès la moitié des acheteurs", async () => {
+  for (const [weak, cost] of [[[], 0.2], [[A], 0.1], [[A, B], 0.1]] as const) {
+    const { e, open, w } = setup({ weakWallets: () => new Set<string>(weak) });
+    await open(); near(e.state.positions[M]!.costSol, cost);
+    assert.deepEqual(w.journal[0].buyers, [A, B]); assert.equal(/Mise divisée/.test(w.journal[0].reason), weak.length > 0);
+  }
+});
+
+test("refus : le filtre est noté, une panne n'en a pas", async () => {
+  for (const [over, filters] of [[{ checkSafety: async () => ["gelable"] }, ["safety"]], [{ checkSafety: async () => { throw new Error("RPC"); } }, undefined], [{ askRug: async () => ({ problems: ["rug"], text: "" }) }, ["rug"]]] as const) {
+    const { trade, w } = setup(over as Partial<Deps>); await trade("buy", A); await trade("buy", B);
+    assert.deepEqual(w.journal[0].filters, filters);
+  }
+});

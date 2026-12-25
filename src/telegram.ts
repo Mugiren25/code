@@ -92,10 +92,11 @@ export class Phone {
     return this.status;
   }
 
-  async send(text: string, keyboard = false) {
-    if (!this.chatId) return;
-    try { await this.call("sendMessage", { chat_id: this.chatId, text: text.slice(0, 4000), link_preview_options: { is_disabled: true }, ...(keyboard ? { reply_markup: KEYBOARD } : {}) }); }
-    catch (e) { console.warn((e as Error).message); }
+  /** Faux si le message n'est pas parti alors qu'un téléphone est relié. */
+  async send(text: string, keyboard = false): Promise<boolean> {
+    if (!this.chatId) return true;
+    try { await this.call("sendMessage", { chat_id: this.chatId, text: text.slice(0, 4000), link_preview_options: { is_disabled: true }, ...(keyboard ? { reply_markup: KEYBOARD } : {}) }); return true; }
+    catch (e) { console.warn((e as Error).message); return false; }
   }
 
   private async pair(chatId: number) {
@@ -107,7 +108,7 @@ export class Phone {
     await this.send(WELCOME, true);
   }
 
-  private async handle(m: Message, since: number, h: PhoneHandlers) {
+  private async handle(m: Message, since: number, h: PhoneHandlers): Promise<unknown> {
     const text = m.text?.trim() ?? "";
     if (!this.chatId) {
       // Seul celui qui voit la page connaît le code. Pas de groupe : tout le monde y piloterait le bot.

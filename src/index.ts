@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { ChainBot } from "./chainbot.ts";
 import { Charts } from "./charts.ts";
 import { loadConfig, loadEnv } from "./config.ts";
+import { Daily, dayData, dayMessage, dayText } from "./daily.ts";
 import { readEvery, TrackedList } from "./tracked.ts";
 import { Engine } from "./engine.ts";
 import { CHAINS } from "./evm.ts";
@@ -13,6 +14,7 @@ import { LiveFeed } from "./live.ts";
 import { getPairs, Jupiter } from "./market.ts";
 import { createNarrative } from "./narrative.ts";
 import { isAuto, loadReal, notReady, REAL_DIR, stopAuto } from "./real.ts";
+import { dexQuotes, Refused } from "./refused.ts";
 import { getRug, rugProblems, rugText } from "./rugcheck.ts";
 import { evaluateSafety, getSafetyFacts } from "./safety.ts";
 import { askCopies, dexSearches, gather } from "./questions.ts";
@@ -47,6 +49,9 @@ async function main() {
   process.on("exit", unlock);
   const screen = board = new Board(store.journalPath);
 
+  if (real) screen.past = new Board(join("data", "trades.jsonl")).history();
+  const refused = new Refused(join(real ? REAL_DIR : "data", "refused.json"), dexQuotes("solana"), log);
+  const daily = new Daily(join(real ? REAL_DIR : "data", "daily.json"), cfg.dailyReportHour);
   const rpc = new Rpc(env.rpcUrl), jupiter = new Jupiter(env.jupiterKey);
   const phone = new Phone("telegram.json", env.telegram, log);
   const notify = (text: string) => { log(text); void phone.send(text); };
@@ -66,7 +71,7 @@ async function main() {
     narrative,
     quoteBuy: (m, s) => jupiter.buy(m, s),
     quoteSell: (m, r) => jupiter.sell(m, r),
-    save: (s) => store.save(s), journal: (e) => { store.journal(e); screen.journal(e); },
+    save: (s) => store.save(s), journal: (e) => { store.journal(e); screen.journal(e); refused.note(e); }, weakWallets: () => screen.weak(cfg.wallets),
     notify, log, now: Date.now,
     ...(trader && real ? { live: {
       reserveSol: real.limits.reserveSol,
@@ -167,7 +172,7 @@ async function main() {
   const flow = new Flow(rpc, log);
   const charts = new Charts(log), drawn = () => screen.chartMints(engine, charts);
   // Un port par mode : la simulation et le réel ne peuvent pas être confondus.
-  const web = serve(real ? 4174 : 4173, (id) => ({ ...(other(id)?.snapshot() ?? { ...screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list, setup?.status), chain: chains[0], evm: null }), chains, phone: phone.status, rpc: rpc.health }), (a, id) => {
+  const web = serve(real ? 4174 : 4173, (id) => ({ ...(other(id)?.snapshot() ?? { ...screen.snapshot(engine, cfg, !!real, live.connected, !!env.anthropicKey, charts, real?.wallet.address, flow, history.list, setup?.status, refused), chain: chains[0], evm: null }), chains, phone: phone.status, rpc: rpc.health }), (a, id) => {
     if (id !== "solana") return other(id)?.act(a);
     if (a === "follow") return flow.resume();
     if (a === "unfollow") return flow.stop();
@@ -225,6 +230,16 @@ async function main() {
     loop("Positions", 3, () => engine.tick()),
     loop("Prix des charts", 5, () => charts.prices(drawn())),
     loop("Historique des charts", 2, () => charts.history(drawn())),
+    loop("Suivi des refus", 20, () => refused.tick()),
+    loop("Bilan du soir", 30, async () => {
+      const p = daily.due(Date.now());
+      if (!p) return;
+      const solana = { name: "Solana", text: dayText(dayData(engine, cfg, screen, refused, "SOL", p), p) };
+      const text = dayMessage([solana, ...others.filter((o) => o.active).map((o) => o.evening(p))], p, !!real);
+      if (!await phone.send(text)) return; // Telegram en panne : nouvel essai dans 30 secondes
+      daily.done(p.to);
+      log(text.replace(/\n+/g, " · "));
+    }),
     loop("Transactions en direct", 5, () => flow.tick()),
     ...(real ? [loop("Dépôts", 30, async () => { await engine.findDeposit().catch(() => {}); })] : []), // un trade en cours : on regarde plus tard
     ...(setup ? [loop("Passage automatique en argent réel", 15, async () => {
