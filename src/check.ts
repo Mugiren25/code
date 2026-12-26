@@ -7,6 +7,8 @@ import { evaluateSafety, getSafetyFacts } from "./safety.ts";
 import { Rpc } from "./solana.ts";
 import type { Pair } from "./types.ts";
 
+if (process.argv.includes("--verifier")) process.exit(0); // voir index.ts
+
 const mint = process.argv[2] ?? "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"; // BONK
 const env = loadEnv();
 const cfg = ConfigSchema.parse({ wallets: [{ address: mint, label: "x" }], entry: { minWallets: 1 } });

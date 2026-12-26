@@ -22,6 +22,7 @@ export function summarize(entries: Entry[]): string {
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
+  if (process.argv.includes("--verifier")) process.exit(0); // voir index.ts
   const real = process.argv.includes("--real");
   const path = new Store(real ? "data-live" : "data").journalPath;
   console.log(real ? "ARGENT RÉEL" : "SIMULATION");

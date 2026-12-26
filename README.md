@@ -47,6 +47,8 @@ Le zip se fabrique avec `node deploy/zip.ts Bot-de-trading.zip`. Une mise à jou
 ## Sur Windows, sans ligne de commande
 Extrais le zip, puis double-clique sur `INSTALLER-WINDOWS.bat`. Il installe tout dans `%LOCALAPPDATA%\memecoin-bot`, sans droits administrateur, et crée un dossier `Bot memecoin` sur le bureau.
 
+Le zip se fabrique avec `node deploy/zip.ts --memecoin PolarTrade.zip`. Il prend ton `config.json` s'il est dans ce dossier : garde ce zip pour toi. Comme pour le bot de trading, une mise à jour se prépare à côté de la version en place et ne la remplace qu'après avoir démarré pour de vrai. Relancer l'installation répare un bot abîmé, sans toucher à tes clés, tes réglages ni tes trades.
+
 ## Tableau de bord
 Quand le bot tourne, ouvre http://127.0.0.1:4173 (4174 en mode réel). La page n'est accessible que depuis cet ordinateur.
 
@@ -92,7 +94,7 @@ Dans « Passer en argent réel », coche « Passer tout seul ». Le bot bascule 
 Le guide pas à pas est dans `TUTORIEL-MODE-REEL.html`. En bref : `npm run setup-real` demande la clé privée d'un wallet réservé au bot, puis `npm run start-real` démarre avec de l'argent réel. `npm start` reste toujours en simulation. Clé, limites et historique sont dans `data-live/`, séparés de la simulation. Prévu pour Windows, pas pour l'installateur serveur.
 
 ## Sur un serveur (24h/24)
-Ubuntu 22.04 ou plus récent, 1 Go de mémoire. Depuis le dossier dézippé, qui contient `config.json` :
+Ubuntu 22.04 ou plus récent, 1 Go de mémoire. Depuis une copie de ce dépôt, avec ton `config.json` dedans (le zip Windows ne suffit pas) :
 
 ```bash
 sudo bash deploy/install.sh

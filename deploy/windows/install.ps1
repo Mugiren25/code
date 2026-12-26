@@ -1,5 +1,5 @@
 ﻿# Installe ou met a jour le bot pour l'utilisateur courant, sans droits administrateur.
-# Garde .env, telegram.json, config.json et data s'ils existent deja.
+# Garde .env, telegram.json, config.json, wallets.json, data et data-live s'ils existent deja.
 # -Trading : installe le bot de trading (demo) dans son propre dossier, sans cle et sans toucher au bot memecoin.
 param([switch]$Trading)
 $ErrorActionPreference = 'Stop'
@@ -9,7 +9,9 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
 $src = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $app = Join-Path $env:LOCALAPPDATA $(if ($Trading) { 'bot-trading' } else { 'memecoin-bot' })
-$steps = if ($Trading) { 3 } else { 4 }
+$steps = if ($Trading) { 3 } else { 5 }
+# Tout ce que start.ps1 peut lancer.
+$programs = if ($Trading) { 'trading/index.ts' } else { 'index.ts', 'report.ts', 'check.ts', 'setup-real.ts' }
 $nodeDir = Join-Path $app 'node'
 $node = Join-Path $nodeDir 'node.exe'
 $envFile = Join-Path $app '.env'
@@ -31,6 +33,13 @@ function Ask-Rpc {
 function Write-Text([string]$path, [string]$text) {
   [IO.File]::WriteAllText($path, $text, (New-Object Text.UTF8Encoding $false))
 }
+function Assert-Stopped {
+  foreach ($lock in "$app/data/bot.lock", "$app/data-live/bot.lock", "$app/data/trading/bot.lock") {
+    if ((Test-Path $lock) -and ((Get-Date) - (Get-Item $lock).LastWriteTime).TotalSeconds -lt 60) {
+      throw "Le bot tourne encore. Ferme sa fenêtre, attends une minute, puis relance l'installation."
+    }
+  }
+}
 
 try {
   Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -39,16 +48,12 @@ try {
   if (-not $Trading -and -not (Test-Path "$app/config.json") -and -not (Test-Path "$src/config.json")) {
     throw "config.json est absent. Il est dans le zip envoyé par Claude, pas sur GitHub."
   }
-  foreach ($lock in "$app/data/bot.lock", "$app/data-live/bot.lock", "$app/data/trading/bot.lock") {
-    if ((Test-Path $lock) -and ((Get-Date) - (Get-Item $lock).LastWriteTime).TotalSeconds -lt 60) {
-      throw "Le bot tourne encore. Ferme sa fenêtre, attends une minute, puis relance l'installation."
-    }
-  }
+  Assert-Stopped
   New-Item -ItemType Directory -Force $app, "$app/data" | Out-Null
-  if ($Trading) {
-    if (-not (Test-Path -LiteralPath $zip)) { throw "Le dossier extrait est incomplet : il manque bot.zip.`nSupprime ce dossier, refais « Extraire tout » sur le zip, puis relance." }
-    try { $only = [IO.File]::Open("$app/installation.lock", 'OpenOrCreate', 'ReadWrite', 'None') } catch { throw 'Une installation est déjà en cours dans une autre fenêtre. Laisse-la finir.' }
+  foreach ($file in 'bot.zip', 'start.ps1', 'run.bat') {
+    if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $file))) { throw "Le dossier extrait est incomplet : il manque $file.`nSupprime ce dossier, refais « Extraire tout » sur le zip, puis relance." }
   }
+  try { $only = [IO.File]::Open("$app/installation.lock", 'OpenOrCreate', 'ReadWrite', 'None') } catch { throw 'Une installation est déjà en cours dans une autre fenêtre. Laisse-la finir.' }
 
   Write-Host "1/$steps Node.js (site officiel, somme de contrôle vérifiée)"
   if (-not (Test-Path $node)) {
@@ -72,38 +77,38 @@ try {
   }
 
   Write-Host "2/$steps Fichiers du bot"
-  if ($Trading) {
-    # La nouvelle version se prépare à côté de l'ancienne, qui reste utilisable tant que la nouvelle n'a pas prouvé qu'elle démarre.
-    $name = 'bot-' + (Get-Date -Format 'yyyyMMdd-HHmmss'); $new = Join-Path $app $name
-    try { [IO.Compression.ZipFile]::ExtractToDirectory($zip, $new) }
-    catch { throw "Impossible de copier le bot : $($_.Exception.GetBaseException().Message)`nVérifie qu'il reste de la place sur le disque. Sinon, télécharge de nouveau le zip et relance." }
-    Set-Location $new
-  } else {
-    if (Test-Path "$app/src") { Remove-Item "$app/src" -Recurse -Force }
-    Copy-Item "$src/src" "$app/src" -Recurse
-    Copy-Item "$src/package.json", "$src/package-lock.json", "$src/deploy/windows/start.ps1", "$src/deploy/windows/run.bat", "$src/config.example.json" $app -Force
-    if (-not (Test-Path "$app/config.json")) { Copy-Item "$src/config.json" "$app/config.json" }
-    if (Test-Path "$src/wallets-a-retirer.json") { Copy-Item "$src/wallets-a-retirer.json" "$app/wallets-a-retirer.json" -Force }
-    Set-Location $app
-  }
+  # La nouvelle version se prépare à côté de l'ancienne, qui reste utilisable tant que la nouvelle n'a pas prouvé qu'elle démarre.
+  $name = 'bot-' + (Get-Date -Format 'yyyyMMdd-HHmmss'); $new = Join-Path $app $name
+  try { [IO.Compression.ZipFile]::ExtractToDirectory($zip, $new) }
+  catch { throw "Impossible de copier le bot : $($_.Exception.GetBaseException().Message)`nVérifie qu'il reste de la place sur le disque. Sinon, télécharge de nouveau le zip et relance." }
+  Set-Location $new
   $env:PATH = $nodeDir + [IO.Path]::PathSeparator + $env:PATH
   & $node "$nodeDir/node_modules/npm/bin/npm-cli.js" ci --omit=dev --ignore-scripts --no-audit --no-fund --silent
   if ($LASTEXITCODE -ne 0) { throw 'Le téléchargement des dépendances a échoué. Vérifie ta connexion et relance.' }
 
-  if ($Trading) {
-    Write-Host "3/$steps Essai du bot"
-    Set-Location $app
-    # Un antivirus peut retirer un fichier juste après la copie : on recompte avant de dire que c'est installé.
-    $list = [IO.Compression.ZipFile]::OpenRead($zip)
-    try { $lost = @($list.Entries | Where-Object { $_.Name -and -not (Test-Path -LiteralPath (Join-Path $new $_.FullName)) } | ForEach-Object { $_.FullName }) } finally { $list.Dispose() }
-    if ($lost) { throw "$($lost.Count) fichier(s) du bot ont disparu juste après la copie : $($lost[0]). C'est souvent l'antivirus.`nRien n'a été remplacé. Envoie une photo de cette fenêtre à Claude." }
-    & $node "$name/src/trading/index.ts" --verifier
+  Write-Host "3/$steps Essai du bot"
+  Set-Location $app
+  # Un antivirus peut retirer un fichier juste après la copie : on recompte avant de dire que c'est installé.
+  $list = [IO.Compression.ZipFile]::OpenRead($zip)
+  try { $lost = @($list.Entries | Where-Object { $_.Name -and -not (Test-Path -LiteralPath (Join-Path $new $_.FullName)) } | ForEach-Object { $_.FullName }) } finally { $list.Dispose() }
+  if ($lost) { throw "$($lost.Count) fichier(s) du bot ont disparu juste après la copie : $($lost[0]). C'est souvent l'antivirus.`nRien n'a été remplacé. Envoie une photo de cette fenêtre à Claude." }
+  foreach ($program in $programs) {
+    & $node "$name/src/$program" --verifier
     if ($LASTEXITCODE -ne 0) { throw "La nouvelle version ne démarre pas, elle n'a donc rien remplacé. Envoie une photo de cette fenêtre à Claude." }
-    Write-Text "$app/version.txt" $name
-    Copy-Item -LiteralPath "$PSScriptRoot/start.ps1", "$PSScriptRoot/run.bat" $app -Force
-    # Les anciennes versions ne servent plus. Un fichier tenu par un autre programme partira à la prochaine mise à jour.
-    $old = @(Get-ChildItem $app -Directory -Filter 'bot-*' | Where-Object { $_.Name -ne $name } | ForEach-Object { $_.FullName }) + @('src', 'node_modules', 'package.json', 'package-lock.json' | ForEach-Object { Join-Path $app $_ })
-    foreach ($x in $old) { if (Test-Path -LiteralPath $x) { try { Remove-Item -LiteralPath $x -Recurse -Force -ErrorAction SilentlyContinue } catch { } } }
+  }
+  Assert-Stopped # l'ancienne version a pu être lancée entre-temps : on n'efface pas ses fichiers pendant qu'elle tourne
+  Write-Text "$app/version.txt" $name
+  Copy-Item -LiteralPath "$PSScriptRoot/start.ps1", "$PSScriptRoot/run.bat" $app -Force
+  if (-not $Trading) {
+    Copy-Item "$new/config.example.json" $app -Force
+    if (-not (Test-Path "$app/config.json")) { Copy-Item "$src/config.json" "$app/config.json" }
+    if (Test-Path "$src/wallets-a-retirer.json") { Copy-Item "$src/wallets-a-retirer.json" "$app/wallets-a-retirer.json" -Force }
+  }
+  # Les anciennes versions ne servent plus. Un fichier tenu par un autre programme partira à la prochaine mise à jour.
+  $old = @(Get-ChildItem $app -Directory -Filter 'bot-*' | Where-Object { $_.Name -ne $name } | ForEach-Object { $_.FullName }) + @('src', 'node_modules', 'package.json', 'package-lock.json' | ForEach-Object { Join-Path $app $_ })
+  foreach ($x in $old) { if (Test-Path -LiteralPath $x) { try { Remove-Item -LiteralPath $x -Recurse -Force -ErrorAction SilentlyContinue } catch { } } }
+
+  if ($Trading) {
     try {
       $shell = New-Object -ComObject WScript.Shell
       $l = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Bot de trading (demo).lnk'))
@@ -115,16 +120,16 @@ try {
     exit 0
   }
 
-  Write-Host '3/4 Clés (elles restent sur ton ordinateur)'
+  Write-Host "4/$steps Clés (elles restent sur ton ordinateur)"
   if (-not (Test-Path $envFile)) {
     $rpc = Ask-Rpc
     $claude = Ask 'Clé Claude pour noter les narratives (Entrée pour passer)'
     Write-Text $envFile "SOLANA_RPC_URL=`"$rpc`"`nANTHROPIC_API_KEY=`"$claude`"`nJUPITER_API_KEY=`"`"`nTELEGRAM_BOT_TOKEN=`"`"`nTELEGRAM_CHAT_ID=`"`"`n"
   } else { Write-Host '    Clés déjà enregistrées, je les garde.' }
 
-  Write-Host '4/4 Test des services'
+  Write-Host "5/$steps Test des services"
   while ($true) {
-    & $node src/check.ts
+    & $node "$name/src/check.ts"
     if ($LASTEXITCODE -eq 0) { break }
     Write-Host "`nUn service ne répond pas (ligne ÉCHEC). Souvent, il est juste surchargé." -ForegroundColor Yellow
     if ((Ask 'Appuie sur Entrée pour réessayer, ou tape CHANGER pour coller une autre adresse RPC') -ne 'CHANGER') { continue }
