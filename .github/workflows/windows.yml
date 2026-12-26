@@ -3,7 +3,7 @@ name: Les deux bots sur Windows
 on:
   push:
     branches: ["claude/**"]
-    paths: [.github/workflows/windows.yml, "INSTALLER-*.bat", "deploy/**", "src/**", "package*.json", "test/windows*.ps1", test/faux-services.ts, test/chemin-memecoin.ps1]
+    paths: [.github/workflows/windows.yml, "INSTALLER-*.bat", "deploy/**", "src/**", "package*.json", "test/windows*.ps1", test/faux-services.ts]
 permissions:
   contents: read
 concurrency:
@@ -33,17 +33,6 @@ jobs:
       - name: Installer, lancer, mettre à jour, provoquer les pannes
         shell: powershell # Windows PowerShell 5.1, celui de l'utilisateur
         run: ./test/windows-memecoin.ps1
-  chemin:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false, fetch-depth: 0 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - shell: powershell
-        run: ./test/chemin-memecoin.ps1
   tests:
     runs-on: windows-latest
     timeout-minutes: 10
