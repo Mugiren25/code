@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { prepare, type Regime } from "../src/trading/analysis.ts";
+import { busiest, prepare, type Regime } from "../src/trading/analysis.ts";
 import { START, TradingBot, type BotDeps, type BotTrade } from "../src/trading/bot.ts";
 import { allow, LIMITS, newAccount, roll, trips, weekOf, type Sized } from "../src/trading/risk.ts";
 import { cut, judge, measure, runPortfolio, runStarts, startDays, until } from "../src/trading/backtest.ts";
@@ -402,6 +402,15 @@ test("actualités : gardées 10 minutes, et une panne est réessayée une minute
   down = true; assert.equal(await at(11 * MIN), "Titre 1"); // panne : l'ancienne liste reste
   down = false; assert.equal(await at(11 * MIN + 30_000), "Titre 1"); assert.equal(await at(12 * MIN), "Titre 3");
   assert.deepEqual(await bot.news("inconnu"), []);
+});
+test("zone la plus échangée : au prix où le volume est le plus gros, et rien si trop d'heures n'ont pas de volume", () => {
+  const bar = (i: number, p: number, v: number): Candle => ({ t: T0 + i * HOUR, o: p, h: p + 0.5, l: p - 0.5, c: p, v });
+  const c = Array.from({ length: 120 }, (_, i) => bar(i, 100 + (i % 40), i % 40 === 25 ? 900 : 100)), z = busiest(c)!;
+  assert.ok(z.from <= 125 && z.to >= 125, `${z.from} à ${z.to}`);
+  assert.ok(busiest(c.map((b, i) => (i % 10 ? b : { ...b, v: 0 })))); // 1 heure sur 10 sans volume : encore fiable
+  assert.equal(busiest(c.map((b, i) => (i % 2 ? b : { ...b, v: 0 }))), null); // cryptos
+  assert.equal(busiest(c.map((b) => ({ ...b, v: 0 }))), null); // forex
+  assert.equal(busiest([]), null);
 });
 test("jamais de blocage silencieux : sans trade ouvert, le bot peut trader ou se déclare arrêté", () => {
   const t = openTrade(sig(), or, 1000, T0);

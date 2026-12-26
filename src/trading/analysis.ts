@@ -42,10 +42,11 @@ export function prepare(c: Candle[]): Series {
   return { c, atr, ema20, ema50, ema200, adx, rsi, mean, sd, regime };
 }
 
-/** Zone de prix la plus échangée sur les 120 dernières bougies. null sans volume (forex). */
+/** Zone de prix la plus échangée sur les 120 dernières bougies. null si les volumes manquent (forex, cryptos). */
 export function busiest(c: Candle[]): { from: number; to: number } | null {
   const last = c.slice(-120), lo = Math.min(...last.map((x) => x.l)), hi = Math.max(...last.map((x) => x.h)), bins = new Float64Array(24), w = (hi - lo) / 24;
-  if (!(w > 0) || last.filter((x) => x.v > 0).length < 40) return null;
+  // Yahoo n'a pas de volume pour le forex, et une heure sur deux seulement pour les cryptos : la zone serait fausse.
+  if (!(w > 0) || last.length < 40 || last.filter((x) => x.v > 0).length < 0.85 * last.length) return null;
   for (const x of last) bins[Math.min(23, Math.floor(((x.h + x.l + x.c) / 3 - lo) / w))]! += x.v;
   const best = bins.indexOf(Math.max(...bins));
   return { from: lo + best * w, to: lo + (best + 1) * w };
