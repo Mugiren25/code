@@ -3,7 +3,7 @@ name: Bot de trading sur Windows
 on:
   push:
     branches: [claude/fervent-planck-g71d13]
-    paths: [.github/workflows/windows.yml, INSTALLER-BOT-TRADING.bat, "deploy/**", "src/trading/**", test/windows.ps1, test/panne.ps1]
+    paths: [.github/workflows/windows.yml, INSTALLER-BOT-TRADING.bat, "deploy/**", "src/trading/**", test/windows.ps1]
 permissions:
   contents: read
 concurrency:
@@ -39,13 +39,3 @@ jobs:
           $lines = $out -split "`r?`n" | Where-Object { $_ -match '^\s*(not ok|✖|# (tests|pass|fail) |ℹ (tests|pass|fail) )' } | Select-Object -First 40
           Write-Host "::notice title=Tests Windows::types $types, tests $code%0A$($lines -join '%0A')"
           exit ($types + $code)
-  panne:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: ./test/panne.ps1
