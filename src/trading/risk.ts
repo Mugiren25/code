@@ -41,14 +41,16 @@ export function allow(a: Account, equity: number, open: Sized[], t: Trade, m: Ma
   if (a.day.halted) return { why: "perte maximum du jour atteinte" };
   if (open.some((x) => x.market === m.id)) return { why: "un trade est déjà ouvert sur ce marché" };
   const wanted = (equity * LIMITS.riskPct * weight) / 100, risked = open.reduce((s, x) => s + x.riskEur, 0);
-  if (risked + wanted > (equity * LIMITS.openRiskPct) / 100 + 1e-6) return { why: `déjà près de ${LIMITS.openRiskPct} % du compte en jeu` };
-  // Même si tous les stops sont touchés, le compte doit rester au-dessus des trois limites : la mise se réduit pour tenir dans la place restante.
+  // Près d'une limite, la mise se réduit pour tenir dans la place restante. Sous un quart de la mise voulue, le trade est refusé.
+  const free = (equity * LIMITS.openRiskPct) / 100 - risked;
+  if (free < wanted / 4) return { why: `déjà près de ${LIMITS.openRiskPct} % du compte en jeu` };
+  // Même si tous les stops sont touchés, le compte doit rester au-dessus des trois limites de perte.
   const floor = Math.max(a.day.start * (1 - LIMITS.dayLossPct / 100), a.week.start * (1 - LIMITS.weekLossPct / 100), a.peak * (1 - LIMITS.stopPct / 100));
   const room = Math.min(a.balance, equity) - risked - floor;
   if (room < wanted / 4) return { why: "une perte ferait dépasser une limite de perte" };
   const first = t.legs[0]!;
   if (Math.abs(first.target - t.entry) < LIMITS.minTargetVsCost * (first.risk - Math.abs(t.entry - t.stop))) return { why: "les frais mangent trop du gain visé" };
   const used = open.reduce((s, x) => s + (x.riskEur * exposure(x)) / marketOf(x.market).leverage, 0);
-  const risk = Math.min(wanted, room, ((equity * LIMITS.marginPct) / 100 - used) / (exposure(t) / m.leverage));
+  const risk = Math.min(wanted, free, room, ((equity * LIMITS.marginPct) / 100 - used) / (exposure(t) / m.leverage));
   return risk < wanted / 4 ? { why: "pas assez de marge disponible" } : { risk };
 }

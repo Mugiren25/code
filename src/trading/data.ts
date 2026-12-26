@@ -81,7 +81,23 @@ export function merge(old: Candle[], fresh: Candle[]): Candle[] {
   return [...old.filter((c) => c.t < first), ...fresh];
 }
 
+export interface Quote { price: number; at: number }
+/** Derniers prix de tous les marchés reçus, par marché. */
+export function parseQuotes(raw: unknown): Map<string, Quote> {
+  const list = (raw as any)?.spark?.result, out = new Map<string, Quote>();
+  for (const r of Array.isArray(list) ? list : []) {
+    const m = MARKETS.find((x) => x.yahoo === r?.symbol), meta = r?.response?.[0]?.meta, price = meta?.regularMarketPrice, at = meta?.regularMarketTime * 1000;
+    if (m && price > 0 && at > 0) out.set(m.id, { price, at });
+  }
+  if (!out.size) throw new Error("Yahoo : aucun prix reçu");
+  return out;
+}
+
 const limiter = new RateLimiter(250);
+/** Les prix de tous les marchés en une seule demande. */
+export const fetchQuotes = async () => parseQuotes(await fetchJson("Yahoo, tous les prix",
+  `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${MARKETS.map((m) => encodeURIComponent(m.yahoo)).join(",")}&range=1d&interval=1d`,
+  { headers: { "user-agent": "Mozilla/5.0" } }, { timeoutMs: 15_000, limiter }));
 export type Fetcher = (m: Market, interval: Interval, range: string) => Promise<Chart>;
 export const fetchChart: Fetcher = async (m, interval, range) => parseChart(await fetchJson(`Yahoo ${m.name}`,
   `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(m.yahoo)}?interval=${interval}&range=${range}`,

@@ -45,7 +45,7 @@ export function serveTrading(port: number, bot: TradingBot, log: (t: string) => 
       if (!same(cookie, code)) return req.method === "GET" && pathname === "/" ? send(401, "text/html", LOGIN) : send(401, "text/plain", "Code d'accès manquant : recharge la page.");
       if (req.method === "GET" && pathname === "/") return send(200, "text/html", readFileSync(join(import.meta.dirname, "page.html"), "utf8"));
       if (req.method === "GET" && pathname === "/report") return send(200, "application/json", JSON.stringify(bot.report));
-      if (req.method === "GET" && pathname === "/state") return send(200, "application/json", JSON.stringify(bot.view()));
+      if (req.method === "GET" && pathname === "/state") { bot.watched(); return send(200, "application/json", JSON.stringify(bot.view())); }
       const market = searchParams.get("market") ?? "", trade = searchParams.get("trade"), frame = searchParams.get("frame") ?? "1h";
       const later = (p: Promise<unknown>) => void p.then((r) => send(200, "application/json", JSON.stringify(r)), (e) => send(400, "text/plain", (e as Error).message));
       if (req.method === "GET" && pathname === "/candles") {

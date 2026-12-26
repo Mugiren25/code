@@ -5,7 +5,7 @@ import { sleep } from "../http.ts";
 import { Store } from "../store.ts";
 import { Phone } from "../telegram.ts";
 import { TradingBot } from "./bot.ts";
-import { fetchChart } from "./data.ts";
+import { fetchChart, fetchQuotes } from "./data.ts";
 import { fetchNews } from "./news.ts";
 import { accessCode, markRunning, serveTrading } from "./web.ts";
 
@@ -21,8 +21,8 @@ async function main() {
   const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: chatId } = process.env;
   const phone = token && chatId ? new Phone(join(DIR, "aucun.json"), { token, chatId }, log) : new Phone(process.env.TRADING_PHONE || "telegram.json", undefined, log);
   const notify = (t: string) => { log(`Message : ${t}`); void phone.send(`[Trading démo] ${t}`); };
-  const bot = new TradingBot({ fetch: fetchChart, news: fetchNews, path: join(DIR, "state.json"), now: Date.now, log, notify });
-  if (run.crashed) notify("⚠️ Le bot a redémarré après un arrêt anormal. Il reprend ses trades ouverts et vérifie leurs stops.");
+  const bot = new TradingBot({ fetch: fetchChart, quotes: fetchQuotes, news: fetchNews, path: join(DIR, "state.json"), now: Date.now, log, notify });
+  if (run.crashed) notify("⚠️ Le bot s'était arrêté sans prévenir (ordinateur éteint ou plantage). Il reprend ses trades ouverts et vérifie leurs stops.");
   if (phone.status.state !== "on") log("Téléphone non relié : aucune alerte ne sera envoyée.");
   log("Compte démo : argent fictif, aucun ordre réel.");
   serveTrading(4175, bot, log, accessCode(join(DIR, "code.txt")));

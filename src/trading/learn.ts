@@ -10,11 +10,13 @@ export type Status = "validée" | "à l'essai" | "en pause";
 export interface Model { method: MethodId; group: Group; params: Params; status: Status; weight: number; train: Score; test: Score; topMistake: Mistake | null; lesson: string; changed: boolean; note: string | null }
 export type Book = Map<string, Series>;
 
+/** Le bot réapprend chaque semaine, en démo comme dans le backtest. */
+export const LEARN_EVERY = 7 * 24 * HOUR;
 /** En dessous, pas de jugement. */
 export const MIN_TRADES = 30;
 const TRAIN_PART = 0.7, MIN_TRAIN = 40;
-/** Un signal juste avant une fermeture du marché est ignoré. */
-const MAX_GAP = 2 * HOUR;
+/** Un signal juste avant une fermeture du marché est ignoré, même courte : à la réouverture, il est trop vieux. */
+export const MAX_GAP = HOUR;
 
 export function score(rs: number[]): Score {
   const n = rs.length, avg = n ? rs.reduce((a, b) => a + b, 0) / n : 0;
@@ -64,29 +66,40 @@ export function variants(p: Params, rs: Result[]): { params: Params; idea: strin
   return out;
 }
 
+/** Calcule, ou reprend le résultat déjà calculé sous ce nom. */
+type Once = <T>(key: string, make: () => T) => T;
+/** Calculs déjà faits, à une date donnée. Le backtest refait le même apprentissage pour chaque date de départ. */
+export interface Memo { at: number; map: Map<string, unknown> }
+
 /** Règle une méthode pour une famille de marchés. `live` = résultats du compte démo. */
-export function learnOne(book: Book, method: Method, group: Group, old?: Model, live: number[] = []): Model {
+export function learnOne(book: Book, method: Method, group: Group, old?: Model, live: number[] = [], once: Once = (_, make) => make()): Model {
   const markets = MARKETS.filter((m) => m.group === group && book.has(m.id));
   const run = (p: Params, test: boolean) => markets.flatMap((m) => {
     const s = book.get(m.id)!, cut = Math.floor(s.c.length * TRAIN_PART);
     return test ? backtest(s, m, method, p, cut) : backtest(s, m, method, p, 0, cut);
   });
   const rate = (rs: Result[]) => { const s = score(rs.map((r) => r.r)); return { s, v: s.n < MIN_TRAIN ? -99 + s.n / 1000 : s.t }; };
-  const tried = BASE.map((params) => { const rs = run(params, false); return { params, rs, idea: "", ...rate(rs) }; });
-  let best = tried.reduce((a, b) => (b.v > a.v ? b : a));
-  const mistakes = count(best.rs), ideas: string[] = [];
-  for (let round = 0; round < 3; round++) {
-    const next = variants(best.params, best.rs).map((x) => { const rs = run(x.params, false); return { ...x, rs, ...rate(rs) }; }).sort((a, b) => b.v - a.v)[0];
-    if (!next || next.v <= best.v) break;
-    ideas.push(next.idea); best = next;
-  }
-  let params = best.params, train = best.s, test = score(run(params, true).map((r) => r.r)), changed = !old, topMistake = mistakes[0]?.[0] ?? null;
+  const judge = (p: Params, test: boolean) => once(`${JSON.stringify(p)} ${test}`, () => score(run(p, test).map((r) => r.r)));
+  // Le meilleur réglage du passé, sans regarder l'ancien : la partie longue de l'apprentissage.
+  const found = once("meilleur", () => {
+    const tried = BASE.map((params) => { const rs = run(params, false); return { params, rs, idea: "", ...rate(rs) }; });
+    let best = tried.reduce((a, b) => (b.v > a.v ? b : a));
+    const topMistake = count(best.rs)[0]?.[0] ?? null, ideas: string[] = [];
+    for (let round = 0; round < 3; round++) {
+      const next = variants(best.params, best.rs).map((x) => { const rs = run(x.params, false); return { ...x, rs, ...rate(rs) }; }).sort((a, b) => b.v - a.v)[0];
+      if (!next || next.v <= best.v) break;
+      ideas.push(next.idea); best = next;
+    }
+    return { params: best.params, train: best.s, topMistake, ideas };
+  });
+  const { topMistake, ideas } = found;
+  let { params, train } = found, test = judge(params, true), changed = !old;
   let lesson = `Erreur la plus fréquente : ${topMistake ?? "aucune"}. ${ideas.length ? `Correction gardée : ${ideas.join(", puis ")}.` : "Aucune correction n'a fait mieux."}`;
   if (old && JSON.stringify(old.params) !== JSON.stringify(params)) {
-    const kept = score(run(old.params, true).map((r) => r.r));
+    const kept = judge(old.params, true);
     // Un nouveau réglage doit aussi battre l'ancien sur les prix de contrôle.
     if (test.n >= MIN_TRADES && test.avg > kept.avg + 0.02) changed = true;
-    else { lesson += " Le nouveau réglage ne fait pas mieux que l'ancien sur les prix de contrôle : l'ancien est gardé."; params = old.params; train = score(run(params, false).map((r) => r.r)); test = kept; }
+    else { lesson += " Le nouveau réglage ne fait pas mieux que l'ancien sur les prix de contrôle : l'ancien est gardé."; params = old.params; train = judge(params, false); test = kept; }
   }
   let status: Status = "en pause", weight = 0, note: string | null = null;
   if (test.n >= MIN_TRADES && test.avg > 0 && train.avg > 0) [status, weight] = test.t >= 1 ? ["validée", 1] : ["à l'essai", 0.25];
@@ -100,14 +113,19 @@ export function learnOne(book: Book, method: Method, group: Group, old?: Model, 
 
 export const GROUPS: Group[] = ["matières", "crypto", "forex", "indice"];
 /** Rend la main entre deux méthodes pour que la page reste vivante. */
-export async function learnAll(book: Book, old: Model[] = [], live: (m: MethodId, g: Group) => number[] = () => [], progress: (text: string) => void = () => {}, only: Group[] = GROUPS): Promise<Model[]> {
+export async function learnAll(book: Book, old: Model[] = [], live: (m: MethodId, g: Group) => number[] = () => [], progress: (text: string) => void = () => {}, only: Group[] = GROUPS, memo?: Memo): Promise<Model[]> {
   const out: Model[] = [];
   for (const group of GROUPS) for (const method of METHODS) {
     const had = old.find((o) => o.method === method.id && o.group === group);
     // Prix indisponibles, ou famille non demandée : on garde ce qu'on savait.
     if (!only.includes(group) || !MARKETS.some((m) => m.group === group && book.has(m.id))) { if (had) out.push(had); continue; }
     progress(`${method.name}, ${group}`);
-    out.push(learnOne(book, method, group, had, live(method.id, group)));
+    const once: Once | undefined = memo && ((key, make) => {
+      const k = `${memo.at} ${method.id} ${group} ${key}`;
+      if (!memo.map.has(k)) memo.map.set(k, make());
+      return memo.map.get(k) as ReturnType<typeof make>;
+    });
+    out.push(learnOne(book, method, group, had, live(method.id, group), once));
     await new Promise((r) => setImmediate(r));
   }
   return out;
