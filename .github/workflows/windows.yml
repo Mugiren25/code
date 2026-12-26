@@ -19,9 +19,6 @@ jobs:
         with: { persist-credentials: false }
       - name: Installer, lancer, couper, relancer, mettre à jour
         run: ./test/windows.ps1
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: capture, path: "${{ runner.temp }}/capture.png", if-no-files-found: ignore, retention-days: 3 }
   tests:
     runs-on: windows-latest
     timeout-minutes: 10

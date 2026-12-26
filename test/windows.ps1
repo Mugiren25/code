@@ -27,6 +27,23 @@ function Install {
   Start-Process cmd.exe "/s /c `"`"$from\INSTALLER-BOT-TRADING.bat`"`"" -NoNewWindow -Wait -RedirectStandardInput "$env:RUNNER_TEMP\vide.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\sortie.txt"
   [IO.File]::ReadAllText("$env:RUNNER_TEMP\sortie.txt")
 }
+# Le terminal de Windows 11 regroupe les fenêtres : on vise la bonne par son titre, comme un clic sur sa croix.
+Add-Type -TypeDefinition @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class Fenetre {
+  delegate bool Cb(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Cb cb, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static int Fermer(string titre) {
+    int n = 0;
+    EnumWindows((h, l) => { var s = new StringBuilder(256); GetWindowText(h, s, 256); if (IsWindowVisible(h) && s.ToString().Contains(titre)) { PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); n++; } return true; }, IntPtr.Zero);
+    return n;
+  }
+}
+'@
+function Close-Window { $n = [Fenetre]::Fermer('Bot de trading (demo)'); if (-not $n) { throw 'fenêtre introuvable' }; "$n fenêtre(s) fermée(s)" }
 function Get-Bot { Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq "$app\node\node.exe" } }
 function Get-State {
   $code = [IO.File]::ReadAllText("$data\code.txt").Trim()
@@ -59,10 +76,13 @@ Check 'mise en veille bloquée' { $o = powercfg /requests | Out-String; if ($o -
 Check 'navigateur ouvert' { $b = Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $b) { throw 'aucun' }; $b.ProcessName }
 Check 'réinstaller pendant que le bot tourne est refusé' { $o = Install; if ($o -notmatch 'tourne encore') { throw $o } }
 Check 'deuxième lancement refusé' { $id = (Get-Bot).ProcessId; As-Explorer { Start-Process $lnk }; Start-Sleep 12; $now = @(Get-Bot).ProcessId; if ("$now" -ne "$id") { throw "$id puis $now" }; (Get-State).ready }
-Check 'capture de la page' {
-  $code = [IO.File]::ReadAllText("$data\code.txt").Trim(); $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-  Start-Process $edge "--headless=new --disable-gpu --user-data-dir=`"$env:RUNNER_TEMP\edge`" --window-size=1320,2600 --virtual-time-budget=8000 --screenshot=`"$env:RUNNER_TEMP\capture.png`" $url/ouvrir/$code" -Wait
-  "$([int]((Wait-For 20 { Get-Item "$env:RUNNER_TEMP\capture.png" }).Length / 1KB)) Ko"
+Check 'page dans Edge' {
+  $code = [IO.File]::ReadAllText("$data\code.txt").Trim(); $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; $dom = "$env:RUNNER_TEMP\page.html"
+  Start-Process $edge "--headless=new --disable-gpu --user-data-dir=`"$env:RUNNER_TEMP\edge`" --virtual-time-budget=8000 --dump-dom $url/ouvrir/$code" -Wait -RedirectStandardOutput $dom
+  $text = [IO.File]::ReadAllText($dom)
+  foreach ($word in 'Compte fictif', '10 marchés sur 10 prêts', 'Bitcoin', 'Suivre la tendance', 'Prêt pour l') { if (-not $text.Contains($word)) { throw "« $word » absent" } }
+  if ($text -match 'Le bot ne répond pas') { throw 'message d''erreur affiché' }
+  "$([int]($text.Length / 1KB)) Ko"
 }
 Check 'coupure brutale puis reprise seule' {
   Start-Sleep ([Math]::Max(0, 35 - ((Get-Date) - $first).TotalSeconds))
@@ -72,21 +92,18 @@ Check 'coupure brutale puis reprise seule' {
   if ($s.since -ne $script:since) { throw 'historique perdu' }
 }
 Check 'fermeture par la croix' {
-  $w = Get-Process | Where-Object { $_.MainWindowTitle -like '*Bot de trading*' }
-  if (-not $w) { throw 'fenêtre introuvable' }
-  $w | ForEach-Object { $_.CloseMainWindow() } | Out-Null
-  Wait-For 30 { -not (Get-Bot) } | Out-Null
-  "verrou restant : $(Test-Path "$data\bot.lock"), trace restante : $(Test-Path "$data\en-marche")"
+  $n = Close-Window; Wait-For 30 { -not (Get-Bot) } | Out-Null; Start-Sleep 12
+  if (Get-Bot) { throw 'le bot est revenu tout seul' }
+  if ((Test-Path "$data\bot.lock") -or (Test-Path "$data\en-marche")) { throw 'arrêt pas propre : verrou ou trace restante' }
+  $n
 }
-Get-Bot | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Check 'mise à jour, lancée depuis PowerShell 7' {
-  if (Test-Path "$data\bot.lock") { Start-Sleep 61 }
   Remove-Item "$app\node" -Recurse -Force # pour télécharger Node une deuxième fois
   $h = (Get-FileHash "$data\code.txt").Hash; $o = Install
   if ($o -notmatch 'Double-clique') { throw $o }
   if ((Get-FileHash "$data\code.txt").Hash -ne $h) { throw 'code changé' }
 }
-Check 'relance après mise à jour' { Start-Bot; $s = Wait-For 200 { $x = Get-State; if ($x.ready) { $x } }; if ($s.since -ne $script:since) { throw 'historique perdu' } }
+Check 'relance après mise à jour' { if (Get-Bot) { throw 'le bot tournait encore' }; Start-Bot; $s = Wait-For 200 { $x = Get-State; if ($x.ready) { $x } }; if ($s.since -ne $script:since) { throw 'historique perdu' } }
 
 Write-Host "::notice title=Essai sur Windows::$(($report | ForEach-Object { $_ -replace '%', '%25' -replace "`r", '' -replace "`n", ' / ' }) -join '%0A')"
 exit $script:bad
