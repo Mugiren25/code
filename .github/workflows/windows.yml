@@ -39,8 +39,11 @@ jobs:
           exit ($types + $code)
   panne:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix: { what: [explorateur, perdu, tenu, 0, 150, 300, 600] }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - run: ./test/panne.ps1
+      - run: ./test/panne.ps1 ${{ matrix.what }}

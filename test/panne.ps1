@@ -1,8 +1,10 @@
+param([string]$what)
 # TEMPORAIRE : cherche ce qui peut faire disparaître analysis.ts du bot installé. Machine jetable de GitHub seulement.
 if (-not $env:GITHUB_ACTIONS) { throw 'Réservé aux machines jetables de GitHub.' }
 $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
 $app = "$env:LOCALAPPDATA\bot-trading"; $t = $env:RUNNER_TEMP; $from = "$t\Bot-de-trading"; $out = [Collections.Generic.List[string]]::new()
-function Say([string]$x) { $out.Add($x); Write-Host $x }
+function Say([string]$x) { Write-Host "::notice title=Panne $what::$(($x -replace '%', '%25') -replace "`r|`n", ' ')" }
+function Wait-End($p, [int]$s = 90) { if (-not $p.WaitForExit($s * 1000)) { taskkill /T /F /PID $p.Id | Out-Null; Say "arrêté après $s s" } }
 git -c core.autocrlf=false archive --format=zip -o "$t\b.zip" HEAD INSTALLER-BOT-TRADING.bat package.json package-lock.json src deploy/windows
 Expand-Archive "$t\b.zip" $from
 $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
@@ -19,24 +21,29 @@ function Look([string]$name, [int[]]$who = 1) {
   $e = if ($done) { [IO.File]::ReadAllLines("$t\n2.txt") | Where-Object { $_ -match '^Error|ERREUR' } | Select-Object -First 1 } else { 'le bot démarre' }
   Say "== $name | installateur : $(($who | ForEach-Object { Word $_ }) -join ' // ') | manquants : $($lost.Count) $($lost -join ', ') | bot : $e"
 }
-# 1. Extraction par l'explorateur Windows, comme « Extraire tout »
-$shell = New-Object -ComObject Shell.Application; New-Item -ItemType Directory "$t\explo" | Out-Null
-$shell.NameSpace("$t\explo").CopyHere($shell.NameSpace("$t\b.zip").Items(), 0x14); Start-Sleep 5
-$lost = @($names | Where-Object { -not (Test-Path "$t\explo\$_") }); Say "== extraction par l'explorateur | manquants : $($lost.Count) $($lost -join ', ')"
-# 2. Installation normale
-(Install).WaitForExit(); Look 'installation normale'
-# 3. Un fichier absent du dossier extrait
-Move-Item "$from\src\trading\analysis.ts" "$t\analysis.ts"; (Install).WaitForExit(); Move-Item "$t\analysis.ts" "$from\src\trading\analysis.ts"; Look 'fichier perdu dans le dossier extrait'
-(Install).WaitForExit(); Look 'réinstallation avec un dossier complet'
-# 4. Un ancien fichier tenu ouvert par un autre programme
-foreach ($f in 'backtest.ts', 'bot.ts') {
-  $h = [IO.File]::Open("$app\src\trading\$f", 'Open', 'Read', 'Read'); (Install).WaitForExit(); $h.Close(); Look "ancien $f tenu par un autre programme"
-  (Install).WaitForExit()
+switch ($what) {
+  'explorateur' {
+    # Extraction comme « Extraire tout », dans un autre processus pour pouvoir l'arrêter.
+    New-Item -ItemType Directory "$t\explo" | Out-Null
+    $c = "`$s = New-Object -ComObject Shell.Application; `$s.NameSpace('$t\explo').CopyHere(`$s.NameSpace('$t\b.zip').Items(), 0x14); Start-Sleep 8"
+    Wait-End (Start-Process powershell.exe "-NoProfile -STA -Command `"$c`"" -PassThru) 60
+    $lost = @($names | Where-Object { -not (Test-Path "$t\explo\$_") }); Say "extraction par l'explorateur, $($names.Count) fichiers | manquants : $($lost.Count) $($lost -join ', ')"
+  }
+  'perdu' {
+    Wait-End (Install); Look 'installation normale'
+    Move-Item "$from\src\trading\analysis.ts" "$t\analysis.ts"; Wait-End (Install); Move-Item "$t\analysis.ts" "$from\src\trading\analysis.ts"; Look 'fichier perdu dans le dossier extrait'
+    Wait-End (Install); Look 'réinstallation avec un dossier complet'
+  }
+  'tenu' {
+    Wait-End (Install)
+    foreach ($f in 'backtest.ts', 'bot.ts') {
+      $h = [IO.File]::Open("$app\src\trading\$f", 'Open', 'Read', 'Read'); Wait-End (Install); $h.Close(); Look "ancien $f tenu par un autre programme"
+      Wait-End (Install)
+    }
+  }
+  default {
+    $ms = [int]$what; Wait-End (Install)
+    $a = Install 1; Start-Sleep -Milliseconds $ms; $b = Install 2; Wait-End $a; Wait-End $b 30; Look "deux installations à $ms ms" 1, 2
+  }
 }
-# 5. Deux installations lancées presque en même temps
-foreach ($ms in 0, 60, 120, 200, 300, 450, 700) {
-  $a = Install 1; Start-Sleep -Milliseconds $ms; $b = Install 2; $a.WaitForExit(); $b.WaitForExit(); Look "deux installations à $ms ms" 1, 2
-  (Install).WaitForExit()
-}
-Write-Host "::notice title=Panne::$(($out | ForEach-Object { $_ -replace '%', '%25' -replace "`r|`n", ' ' }) -join '%0A')"
 exit 0
