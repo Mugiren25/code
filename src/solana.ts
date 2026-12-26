@@ -131,7 +131,9 @@ export class Rpc {
   }
 }
 
-const Signatures = z.array(z.object({ signature: z.string(), err: z.unknown(), blockTime: z.number().nullable().optional() }));
+const Signatures = z.array(z.object({ signature: z.string(), err: z.unknown(), blockTime: z.number().nullable().optional(), slot: z.number().optional() }));
+/** Autant de transactions à lire d'un coup, ce sont des fausses. Elles arrivent par paquets dans le même bloc ; un vrai trade y est presque toujours seul. */
+const FLOOD = 20, FLOOD_READS = 5;
 
 export class WalletWatcher {
   private rpc: Pick<Rpc, "call">;
@@ -182,9 +184,17 @@ export class WalletWatcher {
       if (sigs[0]) cursors[wallet] = sigs[0].signature;
       return;
     }
+    const tooOld = (s: typeof sigs[number]) => s.blockTime != null && Date.now() - s.blockTime * 1000 > this.maxAgeMs;
+    const wanted = (s: typeof sigs[number]) => !s.err && !tooOld(s) && !this.done.has(`${wallet} ${s.signature}`);
+    const fresh = sigs.filter(wanted);
+    if (fresh.length > FLOOD) { // chaque lecture coûte un crédit : on ne garde que les plus récentes de celles qui peuvent être un trade
+      const block = new Map<number | undefined, number>();
+      for (const s of sigs) block.set(s.slot, (block.get(s.slot) ?? 0) + 1);
+      const keep = new Set(fresh.filter((s) => block.get(s.slot) === 1).slice(0, FLOOD_READS));
+      for (const s of fresh) if (!keep.has(s)) this.skip(wallet, s.signature);
+    }
     for (const s of sigs.reverse()) {
-      const tooOld = s.blockTime != null && Date.now() - s.blockTime * 1000 > this.maxAgeMs;
-      if (!s.err && !tooOld && !this.done.has(`${wallet} ${s.signature}`)) {
+      if (wanted(s)) {
         this.skip(wallet, s.signature);
         let ok = false;
         try { ok = await this.fetch(wallet, s.signature, onTrade); } finally { if (!ok) this.done.delete(`${wallet} ${s.signature}`); }
