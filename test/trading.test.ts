@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { prepare, type Regime } from "../src/trading/analysis.ts";
-import { LIMITS, START, TradingBot, type BotDeps } from "../src/trading/bot.ts";
-import { HOUR, marketOf, MARKETS, merge, parseChart, type Candle, type Chart } from "../src/trading/data.ts";
+import { START, TradingBot, type BotDeps } from "../src/trading/bot.ts";
+import { allow, LIMITS, newAccount, roll, trips, weekOf, type Sized } from "../src/trading/risk.ts";
+import { cut, judge, measure, runPortfolio, runStarts, STARTS, until } from "../src/trading/backtest.ts";
+import { despike, group, HOUR, marketOf, MARKETS, merge, parseChart, type Candle, type Chart } from "../src/trading/data.ts";
 import { backtest, learnOne, score, variants, type Model } from "../src/trading/learn.ts";
+import { parseNews } from "../src/trading/news.ts";
 import { METHODS, methodOf, signalAt, type Params } from "../src/trading/methods.ts";
 import { closeNow, diagnose, exposure, openTrade, step, type Signal } from "../src/trading/trade.ts";
-import { serveTrading } from "../src/trading/web.ts";
+import { accessCode, markRunning, serveTrading } from "../src/trading/web.ts";
 
 const T0 = Date.UTC(2026, 0, 5), or = marketOf("or"), near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const bar = (i: number, o: number, h: number, l: number, c: number): Candle => ({ t: T0 + i * HOUR, o, h, l, c, v: 1 });
@@ -25,6 +28,7 @@ const P: Params = { stopAtr: 2, targetR: 2, strict: false, skip: [] };
 test("Yahoo : trous retirés, bougie en cours ignorée, doublons fusionnés", () => {
   const s = T0 / 1000, raw = { chart: { result: [{ meta: { regularMarketPrice: 5, regularMarketTime: s + 3 * 3600 + 60 }, timestamp: [s, s + 3600, s + 7200, s + 7300, s + 10800], indicators: { quote: [{ open: [1, null, 2, 3, 4], high: [2, null, 3, 4, 5], low: [1, null, 2, 1, 4], close: [2, null, 3, 3, 5], volume: [1, null, 1, 2, null] }] } }] } };
   const c = parseChart(raw, HOUR);
+  assert.deepEqual(c.current, { t: T0 + 3 * HOUR, o: 4, h: 5, l: 4, c: 5, v: 0 }, "la bougie en cours reste à part");
   assert.deepEqual(c.candles, [{ t: T0, o: 1, h: 2, l: 1, c: 2, v: 1 }, { t: T0 + 2 * HOUR, o: 2, h: 4, l: 1, c: 3, v: 3 }]);
   assert.throws(() => parseChart({ chart: { result: null } }, HOUR), /prix absent/);
   assert.deepEqual(merge([bar(0, 1, 1, 1, 1), bar(1, 1, 1, 1, 1)], [bar(1, 2, 2, 2, 2)]).map((x) => x.o), [1, 2]);
@@ -152,7 +156,7 @@ function world(models: Partial<Model>[] = [{}]) {
     if (interval !== "1h") { const mins = minute.get(m.id) ?? []; return { candles: mins.filter((b) => b.t + 60_000 <= now), price: mins.filter((b) => b.t + 60_000 <= now).at(-1)?.c ?? live.at(-1)!.c, at }; }
     return { candles: live, price: live.at(-1)!.c, at };
   } };
-  const ready = (b: TradingBot) => { b.state.learnedAt = now; b.state.models = models.map((x) => oldModel({ group: "matières", ...x })); return b; };
+  const ready = (b: TradingBot) => { b.state.learnedAt = now; b.state.studied = MARKETS.map((m) => m.id); b.state.models = models.map((x) => oldModel({ group: "matières", ...x })); return b; };
   return { deps, path, sent, charts, minute, ready, set: (t: number) => { now = t; }, get now() { return now; } };
 }
 /** Trouve une bougie où la méthode donne un signal, pour une vraie série aléatoire. */
@@ -236,15 +240,202 @@ test("« Tout fermer » pendant un passage du bot ne compte pas un trade deux fo
 test("la page refuse les autres sites", async () => {
   const w = world(); w.charts.set("or", walk(600)); w.set(T0 + 600 * HOUR);
   const bot = w.ready(new TradingBot(w.deps)); await bot.start();
-  const server = serveTrading(0, bot, () => {});
+  const code = accessCode(join(mkdtempSync(join(tmpdir(), "code-")), "code.txt")), server = serveTrading(0, bot, () => {}, code);
   await new Promise((r) => server.once("listening", r));
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`, cookie = `bot_trading=${code}`, post = (h: Record<string, string>) => fetch(`${url}/pause`, { method: "POST", headers: h });
   try {
-    assert.equal((await fetch(`${url}/state`)).status, 200);
-    assert.equal((await fetch(`${url}/pause`, { method: "POST", headers: { origin: "http://mechant.example", "x-bot": "1" } })).status, 403);
+    assert.equal((await fetch(`${url}/state`)).status, 401);
+    assert.equal((await fetch(`${url}/state`, { headers: { cookie: "bot_trading=0000000000000000" } })).status, 401);
+    const login = await fetch(`${url}/`); assert.equal(login.status, 401); assert.ok(!(await login.text()).includes(code));
+    for (const link of [`/ouvrir/${code}`, `/?code=${code}`]) {
+      const open = await fetch(url + link, { redirect: "manual" });
+      assert.equal(open.status, 302); assert.match(open.headers.get("set-cookie")!, /HttpOnly; SameSite=Strict/);
+    }
+    assert.equal((await fetch(`${url}/ouvrir/0000000000000000`, { redirect: "manual" })).status, 401);
+    const state = await fetch(`${url}/state`, { headers: { cookie } });
+    assert.equal(state.status, 200); assert.ok(!(await state.text()).includes(code));
+    assert.equal((await post({ origin: "http://mechant.example", "x-bot": "1", cookie })).status, 403);
+    assert.equal((await post({ origin: url, "x-bot": "1" })).status, 401);
     assert.equal(bot.state.paused, false);
-    assert.equal((await fetch(`${url}/pause`, { method: "POST", headers: { origin: url, "x-bot": "1" } })).status, 200);
+    assert.equal((await post({ origin: url, "x-bot": "1", cookie })).status, 200);
     assert.equal(bot.state.paused, true);
-    assert.equal((await (await fetch(`${url}/candles?market=or`)).json()).candles.length, 160);
+    assert.equal((await (await fetch(`${url}/candles?market=or`, { headers: { cookie } })).json()).candles.length, 160);
+    assert.equal((await fetch(`${url}/candles?market=or&frame=9h`, { headers: { cookie } })).status, 400);
   } finally { server.close(); }
+});
+
+const sized = (x: Partial<Sized> = {}): Sized => ({ ...openTrade(sig(), or, 1000, T0), riskEur: 100, ...x });
+
+test("risque : jour, semaine et arrêt complet se déclenchent une fois et au bon seuil", () => {
+  const a = newAccount(10_000, T0);
+  assert.deepEqual(trips(a, 9701), []); assert.deepEqual(trips(a, 9700), ["jour"]); assert.deepEqual(trips(a, 9650), []);
+  roll(a, 9650, T0 + 24 * HOUR);
+  assert.equal(a.day.halted, false); assert.deepEqual(trips(a, 9400), ["semaine"]); // −2,6 % sur ce jour
+  roll(a, 9400, T0 + 7 * 24 * HOUR);
+  assert.equal(a.week.halted, false); assert.deepEqual(trips(a, 9000), ["jour", "arrêt complet"]);
+  assert.equal(weekOf(Date.UTC(2026, 0, 11, 23)), "2026-01-05"); assert.equal(weekOf(Date.UTC(2026, 0, 12)), "2026-01-12");
+});
+
+test("risque : un ordre invalide ou qui dépasserait une limite est refusé", () => {
+  const a = newAccount(10_000, T0), t = openTrade(sig(), or, 1000, T0), why = (x = a, eq = 10_000, open: Sized[] = [], tr = t, w = 1) => { const v = allow(x, eq, open, tr, or, w); return "why" in v ? v.why : v.risk; };
+  assert.equal(why(), 100); assert.equal(why(a, 10_000, [], t, 0.25), 25);
+  for (const bad of [{ ...t, entry: NaN }, { ...t, stop: 0 }]) assert.equal(why(a, 10_000, [], bad), "ordre invalide");
+  assert.equal(why(a, 10_000, [], t, 0), "ordre invalide"); assert.equal(why(a, 10_000, [], t, 5), "ordre invalide");
+  assert.match(String(why(a, 10_000, [], { ...t, stop: 1010 })), /mauvais côté/);
+  assert.match(String(why(a, 10_000, [sized()])), /déjà ouvert/);
+  const others = ["argent", "petrole", "eurusd"].map((market) => sized({ market }));
+  assert.equal(why(a, 10_000, others.slice(0, 2)), 100); assert.match(String(why(a, 10_000, others)), /en jeu/);
+  // Déjà −2,5 % aujourd'hui : la mise se réduit pour ne pas casser la limite de 3 %, puis le trade est refusé.
+  near(Number(why({ ...a, balance: 9750 }, 9750)), 50); assert.match(String(why({ ...a, balance: 9710 }, 9710)), /dépasser une limite/);
+  assert.match(String(why({ ...a, stopped: true })), /arrêt complet/);
+  assert.match(String(why({ ...a, week: { ...a.week, halted: true } })), /semaine/);
+});
+
+test("arrêt complet : tout est fermé, et seul l'utilisateur peut reprendre", async () => {
+  const w = world([{ method: "cassure" }]), { c, i } = withSignal();
+  w.charts.set("or", c); w.set(c[i]!.t + 30 * 60_000);
+  const bot = w.ready(new TradingBot(w.deps));
+  await bot.start(); w.set(c[i]!.t + HOUR + 60_000); await bot.tick();
+  assert.equal(bot.state.open.length, 1);
+  bot.state.peak = START * 1.2; await bot.tick();
+  assert.equal(bot.state.open.length, 0); assert.ok(bot.state.stopped && bot.state.paused); assert.ok(w.sent.some((x) => x.includes("Arrêt complet")));
+  assert.ok(new TradingBot(w.deps).state.stopped, "toujours arrêté après un redémarrage");
+  bot.setPaused(false); assert.equal(bot.state.stopped, false); near(bot.state.peak, bot.equity());
+});
+
+test("prix aberrant : bougie isolée retirée, vrai mouvement gardé, prix refusé puis accepté s'il dure", async () => {
+  const c = [bar(0, 100, 101, 99, 100), bar(1, 100, 900, 99, 100), bar(2, 100, 101, 99, 100), bar(3, 150, 151, 149, 150), bar(4, 150, 151, 149, 150), bar(5, 900, 900, 900, 900)];
+  assert.deepEqual(despike(c, 30).map((b) => (b.t - T0) / HOUR), [0, 2, 3, 4]);
+  const w = world(), d = w.deps, get = d.fetch; let bad = 0;
+  w.charts.set("or", walk(600, 5, 3000)); w.set(T0 + 600 * HOUR);
+  d.fetch = async (...x) => { const r = await get(...x); return bad ? { ...r, price: bad } : r; };
+  const bot = w.ready(new TradingBot(d)); await bot.start();
+  const seen = () => bot.view().markets.find((m) => m.id === "or")!, before = seen().price; bad = 99_999;
+  w.set(w.now + HOUR + 60_000); await bot.tick();
+  assert.equal(seen().price, before); assert.match(seen().problem!, /aberrant/);
+  w.set(w.now + 11 * 60_000); await bot.tick();
+  assert.equal(seen().price, 99_999);
+});
+
+test("un marché en panne au premier lancement est étudié dès son retour", async () => {
+  const w = world(); w.charts.set("or", walk(1500, 5, 3000)); w.set(T0 + 1500 * HOUR);
+  const bot = new TradingBot(w.deps);
+  await assert.rejects(bot.learn(), /pas encore chargés/); assert.equal(bot.state.learnedAt, 0);
+  await bot.start();
+  assert.deepEqual([...new Set(bot.state.models.map((m) => m.group))], ["matières"]);
+  for (let k = 0; k < 16; k++) { w.set(w.now + 60_000); await bot.tick(); }
+  assert.ok(w.sent.some((x) => x.includes("Prix absents")));
+  w.charts.set("btc", walk(1500, 6)); w.set(w.now + 11 * 60_000); await bot.tick();
+  assert.equal(bot.state.models.filter((m) => m.group === "crypto").length, 5); assert.equal(bot.state.models.filter((m) => m.group === "matières").length, 5);
+  assert.ok(w.sent.some((x) => x.includes("Prix revenus")));
+});
+
+test("fichier abîmé : la dernière sauvegarde est reprise, en pause", async () => {
+  const w = world(); w.charts.set("or", walk(600)); w.set(Date.now());
+  const bot = w.ready(new TradingBot(w.deps)); bot.state.balance = 9876; bot.setPaused(false); bot.setPaused(false);
+  writeFileSync(w.path, '{"version":1,"bal');
+  const again = new TradingBot(w.deps);
+  assert.equal(again.state.balance, 9876); assert.ok(again.state.paused); assert.ok(existsSync(`${w.path}.abime`)); assert.equal(w.sent.length, 1);
+  writeFileSync(w.path, "x"); writeFileSync(`${w.path}.sauvegarde1`, "x");
+  assert.throws(() => new TradingBot(w.deps), /illisibles/);
+});
+
+test("un trade annoncé est déjà enregistré, et 5 pannes de suite préviennent une seule fois", async () => {
+  const w = world([{ method: "cassure" }]), { c, i } = withSignal();
+  w.charts.set("or", c); w.set(c[i]!.t + 30 * 60_000);
+  let saved = -1; const d = { ...w.deps, notify: (t: string) => { w.sent.push(t); if (t.startsWith("📈")) saved = JSON.parse(readFileSync(w.path, "utf8")).open.length; } };
+  const bot = w.ready(new TradingBot(d)); await bot.start(); w.set(c[i]!.t + HOUR + 60_000); await bot.tick();
+  assert.equal(saved, 1);
+  for (let k = 0; k < 9; k++) bot.failed(new Error("panne"));
+  assert.equal(w.sent.filter((x) => x.startsWith("🚨")).length, 1);
+});
+
+test("backtest : ne lit jamais le futur, donne deux fois le même résultat, et compte chaque euro", async () => {
+  const c = walk(13_000, 31, 3000, 0.006), book = (x: Candle[]) => new Map([["or", prepare(x)]]), models: Partial<Model>[] = [{ method: "cassure" }, { method: "elan" }];
+  const cuts: number[] = [], learn: any = async (b: Map<string, any>) => { cuts.push(b.get("or").c.at(-1).t); return models.map((m) => oldModel({ group: "matières", ...m })); };
+  const a = await runPortfolio(book(c), 10_000, undefined, learn), again = await runPortfolio(book(c), 10_000, undefined, learn);
+  assert.deepEqual(a, again); assert.ok(a.trades > 10);
+  cuts.slice(0, a.learnings).forEach((t, k) => assert.ok(t + HOUR <= a.from + k * 28 * 24 * HOUR, "l'apprentissage voit une bougie de trop"));
+  const n = 11_000, short = await runPortfolio(book(c.slice(0, n)), 10_000, undefined, learn), same = short.curve.slice(0, -3);
+  assert.deepEqual(a.curve.slice(0, same.length), same);
+  assert.equal(a.spread.reduce((x, y) => x + y.n, 0), a.trades); assert.equal(a.longs + a.shorts, a.trades);
+  assert.equal(until(prepare(c), c[500]!.t), 500); assert.equal(cut(prepare(c), 500).c.length, 500);
+});
+
+test("mesures du backtest, vérifiées à la main", () => {
+  const day = 24 * HOUR, t = (r: number, dir: 1 | -1 = 1): Sized => ({ ...sized(), r, dir, closedAt: T0, why: "stop" });
+  const m = measure([[0, 100], [day, 110], [2 * day, 99]], 10, [t(2), t(-1, -1), t(-1)]);
+  near(m.worstDay, -10); near(m.profitFactor!, 1); assert.deepEqual([m.trades, m.won, m.longs, m.shorts], [3, 1, 2, 1]); near(m.sharpe!, 0, 1e-9); assert.equal(m.worst.length, 2);
+  const flat = measure([[0, 100], [day, 100]], 0, []); assert.deepEqual([flat.sharpe, flat.sortino, flat.profitFactor], [null, null, null]);
+});
+
+test("prix en direct : la bougie en cours s'affiche, mais ne sert jamais à décider", async () => {
+  const w = world(), end = T0 + 600 * HOUR; w.set(end + 5 * 60_000);
+  const min = (k: number, p: number): Candle => ({ t: end + k * 60_000, o: p, h: p + 2, l: p - 2, c: p + 1, v: 1 });
+  w.charts.set("or", walk(601, 5, 3000)); w.minute.set("or", [min(0, 3000), min(1, 3010), min(2, 2990)]);
+  const bot = w.ready(new TradingBot(w.deps)); await bot.start();
+  const h = await bot.liveCandles("or", "1h"), last = h.candles.at(-1)!;
+  assert.deepEqual([last.t, last.o, last.h, last.l, last.c], [end, 3000, 3012, 2988, 2991]); assert.ok(h.live);
+  assert.equal(bot.book.get("or")!.c.at(-1)!.t, end - HOUR);
+  assert.equal((await bot.liveCandles("or", "1m")).candles.length, 3);
+  await assert.rejects(bot.liveCandles("xxx", "1h"), /inconnu/);
+  assert.deepEqual(group([bar(0, 1, 5, 1, 2), bar(1, 2, 9, 0, 3), bar(4, 3, 3, 3, 3)], 4 * HOUR).map((b) => [b.o, b.h, b.l, b.c, b.v]), [[1, 9, 0, 3, 2], [3, 3, 3, 3, 1]]);
+});
+
+test("actualités : seuls les vrais liens https sont gardés", () => {
+  const n = (link: string) => ({ title: "T", publisher: "P", link, providerPublishTime: 5 });
+  assert.deepEqual(parseNews({ news: [n("https://a.fr/x"), n("javascript:alert(1)"), n("http://a.fr"), { title: 3 }] }), [{ title: "T", source: "P", link: "https://a.fr/x", at: 5000 }]);
+  assert.deepEqual(parseNews({}), []);
+});
+
+test("jamais de blocage silencieux : sans trade ouvert, le bot peut trader ou se déclare arrêté", () => {
+  const t = openTrade(sig(), or, 1000, T0);
+  for (let equity = 10_000; equity > 8_900; equity -= 0.5) for (const weight of [1, 0.25, 0.125]) {
+    // Nouveau jour, nouvelle semaine : seule la baisse depuis le plus haut compte encore.
+    const a = { ...newAccount(equity, T0), peak: 10_000 }, stopped = trips(a, equity).includes("arrêt complet"), v = allow(a, equity, [], t, or, weight);
+    assert.equal("risk" in v, !stopped, `compte ${equity}, poids ${weight} : ${JSON.stringify(v)}`);
+    if ("risk" in v) assert.ok(equity - v.risk >= 9000 - 1e-6 && v.risk > 0);
+    if (equity <= 9000) assert.ok(stopped);
+    if (equity >= 9050) assert.ok(!stopped);
+  }
+});
+
+test("la minute perdue au changement de journée est relue", async () => {
+  const w = world([{ method: "cassure" }]), { c, i } = withSignal(), asked: string[] = [];
+  w.charts.set("or", c); w.set(c[i]!.t + 30 * 60_000);
+  const bot = w.ready(new TradingBot(w.deps));
+  await bot.start(); w.set(c[i]!.t + HOUR + 60_000); await bot.tick();
+  const t = bot.state.open[0]!, m0 = w.now, get = w.deps.fetch, hit: Candle = { t: m0 + 60_000, o: t.entry, h: Math.max(t.entry, t.stop), l: Math.min(t.entry, t.stop), c: t.entry, v: 0 }, after: Candle = { ...hit, t: m0 + 4 * 60_000, h: t.entry, l: t.entry };
+  // La lecture courte ne commence qu'après la minute où le stop a été touché.
+  w.deps.fetch = async (m, interval, range) => { if (interval !== "1m") return get(m, interval, range); asked.push(range); return { candles: range === "1d" ? [after] : [hit, after], price: t.entry, at: w.now }; };
+  w.set(m0 + 5 * 60_000); await bot.tick();
+  assert.ok(asked.includes("5d")); assert.equal(bot.state.open.length, 0); assert.equal(bot.state.closed[0]!.why, "stop");
+});
+
+test("un arrêt brutal est reconnu au démarrage suivant, un arrêt normal non", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "marche-")), "en-marche");
+  assert.equal(markRunning(path).crashed, false);
+  const again = markRunning(path); assert.equal(again.crashed, true);
+  again.clean(); assert.equal(markRunning(path).crashed, false);
+});
+
+test("backtest : l'apprentissage reçoit les résultats déjà obtenus, et chaque refus a sa raison", async () => {
+  const seen: number[] = [], learn: any = async (_: unknown, __: unknown, live: (m: string, g: string) => number[]) => { seen.push(live("cassure", "matières").length); return [oldModel({ method: "cassure", group: "matières", weight: 0.25 })]; };
+  const r = await runPortfolio(new Map([["or", prepare(walk(13_000, 31, 3000, 0.006))]]), 10_000, undefined, learn);
+  assert.equal(seen[0], 0); assert.ok(seen.at(-1)! > 0); assert.deepEqual(seen, [...seen].sort((a, b) => a - b));
+  assert.ok(r.lastTradeAt! <= r.to); assert.ok(Object.keys(r.refusals).every((k) => k.length > 5));
+});
+
+test("verdict du backtest : un seul bon départ ne prouve rien", async () => {
+  const r = (pct: number, x = {}) => ({ start: 100, end: 100 + pct, trades: 150, t: 2.5, stoppedAt: null, ...x });
+  assert.equal(judge([12, 11, 1, -2, -6, -9].map((p) => r(p))), "perdant");
+  assert.equal(judge([12, 11, 5, 4, 3, -9].map((p) => r(p))), "pas prouvé");
+  assert.equal(judge([12, 11, 5, 4, 3, 2].map((p) => r(p))), "solide");
+  for (const bad of [{ trades: 40 }, { t: 1.2 }, { stoppedAt: 5 }]) assert.equal(judge([r(12), r(11), r(5), r(4), r(3), r(2, bad)]), "pas prouvé");
+  assert.equal(judge([r(12)]), "pas prouvé");
+  const learn: any = async () => [oldModel({ method: "cassure", group: "matières", weight: 0.25 })];
+  const f = await runStarts(new Map([["or", prepare(walk(13_000, 31, 3000, 0.006))]]), 10_000, undefined, learn);
+  assert.deepEqual(f.starts.map((s) => (s.from - f.from) / (24 * HOUR)), STARTS); assert.equal(f.starts[0]!.trades, f.trades);
+  // 14 mois de prix seulement : les départs trop tardifs sont laissés de côté.
+  assert.ok((await runStarts(new Map([["or", prepare(walk(10_000, 31, 3000, 0.006))]]), 10_000, undefined, learn)).starts.length < STARTS.length);
 });

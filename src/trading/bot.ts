@@ -1,27 +1,31 @@
 /** Le bot : scanner, analyste, cerveau, risque et exécution. Compte fictif, vrais prix. Aucun ordre réel n'est possible ici. */
-import { existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, statSync } from "node:fs";
 import { dayOf, writeSafe } from "../store.ts";
 import { busiest, prepare, type Regime } from "./analysis.ts";
-import { HOUR, INTERVALS, MARKETS, marketOf, merge, type Candle, type Chart, type Fetcher, type Market } from "./data.ts";
-import { learnAll, score, type Book, type Model } from "./learn.ts";
+import { runStarts, type FullReport } from "./backtest.ts";
+import { despike, group, HOUR, INTERVALS, MARKETS, marketOf, merge, SUSPECT, type Candle, type Chart, type Fetcher, type Market } from "./data.ts";
+import { GROUPS, learnAll, score, type Book, type Model } from "./learn.ts";
+import type { News } from "./news.ts";
 import { methodOf, METHODS, signalAt } from "./methods.ts";
-import { closeNow, diagnose, exposure, openR, openTrade, step, type Mistake, type Signal, type Trade } from "./trade.ts";
+import { allow, LIMITS, newAccount, roll, trips, type Account, type Sized } from "./risk.ts";
+import { closeNow, diagnose, openR, openTrade, step, type Mistake, type Signal, type Trade } from "./trade.ts";
 
 export const START = 10_000;
-export const LIMITS = { riskPct: 1, openRiskPct: 3, dayLossPct: 3, marginPct: 50, minTargetVsCost: 4 };
 const LEARN_EVERY = 7 * 24 * HOUR, FRESH_MS = 25 * 60_000, MIN = 60_000;
 
 export type Role = "scanner" | "analyste" | "cerveau" | "risque" | "exécution";
 export interface Event { at: number; role: Role; text: string; market?: string; bad?: boolean }
-/** `riskEur` = perte prévue au stop. 0 = trade à blanc, sans effet sur le solde. */
-export interface BotTrade extends Trade { riskEur: number; mistake?: Mistake | null; reviewed?: boolean }
+export interface BotTrade extends Sized { mistake?: Mistake | null; reviewed?: boolean }
 export interface Refusal { at: number; market: string; method: string; dir: 1 | -1; why: string }
 export interface Lesson { at: number; method: string; group: string; text: string; status: string }
-interface State {
-  version: 1; balance: number; paused: boolean; day: { date: string; start: number; halted: boolean };
+interface State extends Account {
+  version: 1; paused: boolean;
+  /** Marchés déjà étudiés, et jour du dernier signe de vie envoyé. */
+  studied: string[]; hello: string;
   open: BotTrade[]; closed: BotTrade[]; models: Model[]; learnedAt: number; done: Record<string, number>; refusals: Refusal[]; lessons: Lesson[];
 }
-export interface BotDeps { fetch: Fetcher; path: string; now(): number; notify(t: string): void; log(t: string): void }
+export type Frame = "1m" | "5m" | "15m" | "1h" | "4h" | "1j";
+export interface BotDeps { fetch: Fetcher; news?(m: Market): Promise<News[]>; path: string; now(): number; notify(t: string): void; log(t: string): void }
 
 const eur = (x: number) => `${x < 0 ? "−" : "+"}${Math.abs(x).toFixed(2)} €`;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 160);
@@ -36,20 +40,53 @@ export class TradingBot {
   private problems = new Map<string, string>();
   private nextTry = new Map<string, number>();
   private busy = false;
+  private suspects = new Map<string, { price: number; at: number }>();
+  private blind = new Map<string, number>();
+  private blindTold = new Set<string>();
+  /** Prix récents pour l'affichage en direct, par marché et taille de bougie. */
+  private recent = new Map<string, { at: number; chart: Chart }>();
+  private asking = new Map<string, Promise<unknown>>();
+  private headlines = new Map<string, { at: number; list: News[] }>();
+  private failures = 0;
+  /** Vrai quand les prix sont chargés et les méthodes prêtes. */
+  ready = false;
+  lastTick = 0;
+  testing: string | null = null;
+  report: FullReport | null = null;
 
   constructor(d: BotDeps) {
     this.d = d;
     this.state = this.load();
   }
-  private load(): State {
-    if (!existsSync(this.d.path)) return { version: 1, balance: START, paused: false, day: { date: dayOf(this.d.now()), start: START, halted: false }, open: [], closed: [], models: [], learnedAt: 0, done: {}, refusals: [], lessons: [] };
-    try {
-      const s = JSON.parse(readFileSync(this.d.path, "utf8")) as State;
-      if (s.version !== 1 || typeof s.balance !== "number" || !Array.isArray(s.open) || !Array.isArray(s.closed)) throw new Error("format inattendu");
-      return s;
-    } catch (e) { throw new Error(`${this.d.path} est illisible (${errText(e)}). Renomme-le pour repartir de zéro.`); }
+  private get backups() { return [1, 2, 3].map((n) => `${this.d.path}.sauvegarde${n}`); }
+  private read(path: string): State {
+    const s = JSON.parse(readFileSync(path, "utf8")) as State;
+    if (s.version !== 1 || !Number.isFinite(s.balance) || !Array.isArray(s.open) || !Array.isArray(s.closed) || !Array.isArray(s.models)) throw new Error("format inattendu");
+    return Object.assign({ ...newAccount(s.balance, this.d.now()), studied: [], hello: "" }, s);
   }
-  private save() { writeSafe(this.d.path, JSON.stringify(this.state)); }
+  private load(): State {
+    const { path } = this.d, files = [path, ...this.backups];
+    if (!files.some((f) => existsSync(f))) return { version: 1, ...newAccount(START, this.d.now()), paused: false, studied: [], hello: "", open: [], closed: [], models: [], learnedAt: 0, done: {}, refusals: [], lessons: [] };
+    try { if (existsSync(path)) return this.read(path); } catch (e) { this.d.log(`${path} est illisible : ${errText(e)}`); }
+    for (const f of this.backups) {
+      let s: State;
+      try { s = this.read(f); } catch { continue; }
+      if (existsSync(path)) renameSync(path, `${path}.abime`);
+      // Les derniers trades peuvent manquer : l'utilisateur vérifie avant de reprendre.
+      s.paused = true;
+      this.d.notify("⚠️ Le fichier du bot était abîmé. J'ai repris une sauvegarde et mis le bot en pause. Vérifie les derniers trades, puis clique sur Reprendre.");
+      return s;
+    }
+    throw new Error(`${path} et ses sauvegardes sont illisibles. Renomme-les pour repartir de zéro.`);
+  }
+  private save() {
+    const { path } = this.d, [a, b, c] = this.backups as [string, string, string];
+    // Le fichier en place est toujours complet : on en garde une copie par heure, sur 3 heures.
+    if (existsSync(path) && (!existsSync(a) || this.d.now() - statSync(a).mtimeMs > HOUR)) {
+      try { if (existsSync(b)) copyFileSync(b, c); if (existsSync(a)) copyFileSync(a, b); copyFileSync(path, a); } catch (e) { this.d.log(`Sauvegarde impossible : ${errText(e)}`); }
+    }
+    writeSafe(path, JSON.stringify(this.state));
+  }
   private say(role: Role, text: string, market?: string, bad = false) {
     this.events.unshift({ at: this.d.now(), role, text, ...(market ? { market } : {}), ...(bad ? { bad } : {}) });
     this.events.length = Math.min(this.events.length, 120);
@@ -70,18 +107,19 @@ export class TradingBot {
     for (const m of MARKETS) await this.loadHistory(m);
     if (!this.book.size) throw new Error("Aucun prix reçu. Vérifie ta connexion Internet.");
     this.say("scanner", `${this.book.size} marchés sur ${MARKETS.length} prêts`);
-    this.newDay();
     await this.followTrades();
-    if (this.d.now() - this.state.learnedAt >= LEARN_EVERY) await this.learn();
+    await this.study();
+    this.ready = true;
     this.save();
   }
   private async loadHistory(m: Market) {
     const c = await this.get(m, "1h", "730d");
-    if (c && c.candles.length > 300) this.book.set(m.id, prepare(c.candles));
+    if (c && c.candles.length > 300 && c.candles.at(-1)!.t >= (this.book.get(m.id)?.c.at(-1)?.t ?? 0)) this.book.set(m.id, prepare(c.candles));
   }
   private async get(m: Market, interval: "1m" | "5m" | "1h", range: string): Promise<Chart | null> {
     try {
-      const c = await this.d.fetch(m, interval, range), had = this.quotes.get(m.id);
+      const raw = await this.d.fetch(m, interval, range), c = { ...raw, candles: despike(raw.candles, SUSPECT[m.group]) }, had = this.quotes.get(m.id);
+      this.checkPrice(m, c.price, c.candles.at(-1)?.c);
       if (!had || c.at >= had.at) this.quotes.set(m.id, { price: c.price, at: c.at });
       this.problems.delete(m.id);
       return c;
@@ -92,21 +130,37 @@ export class TradingBot {
     }
   }
 
-  async learn() {
+  /** Un prix très loin du dernier connu est refusé, sauf s'il se confirme pendant 10 minutes. */
+  private checkPrice(m: Market, price: number, last?: number) {
+    const ref = this.quotes.get(m.id)?.price ?? this.book.get(m.id)?.c.at(-1)?.c ?? last, far = (a: number, b: number, pct: number) => Math.abs(a / b - 1) * 100 > pct, now = this.d.now();
+    if (!ref || !far(price, ref, SUSPECT[m.group])) { this.suspects.delete(m.id); return; }
+    const s = this.suspects.get(m.id);
+    if (s && !far(price, s.price, 5)) { if (now - s.at >= 10 * MIN) { this.suspects.delete(m.id); return; } } else this.suspects.set(m.id, { price, at: now });
+    throw new Error("prix aberrant refusé");
+  }
+
+  /** Apprend chaque semaine, et dès qu'un marché jamais étudié devient disponible. */
+  private async study() {
+    const due = this.d.now() - this.state.learnedAt >= LEARN_EVERY, fresh = MARKETS.filter((m) => this.book.has(m.id) && !this.state.studied.includes(m.id));
+    if (due) await this.learn(); else if (fresh.length) await this.learn([...new Set(fresh.map((m) => m.group))]);
+  }
+  async learn(only = GROUPS) {
+    if (!this.book.size) throw new Error("Les prix ne sont pas encore chargés. Réessaie dans une minute.");
     if (this.learning !== null) return;
     this.learning = "Préparation";
     try {
       this.say("cerveau", "J'étudie mes erreurs et je teste des corrections");
       const s = this.state, before = s.models;
       const results = (m: string, g: string) => s.closed.filter((t) => t.method === m && marketOf(t.market).group === g && t.why !== "fermé à la main").map((t) => t.r);
-      s.models = await learnAll(this.book, before, results, (t) => { this.learning = t; });
-      s.learnedAt = this.d.now();
-      s.lessons.unshift(...s.models.filter((m) => m.changed || m.note).map((m) => ({ at: s.learnedAt, method: methodOf(m.method).name, group: m.group, text: [m.lesson, m.note].filter(Boolean).join(" "), status: m.status })));
+      const known = MARKETS.filter((m) => this.book.has(m.id) && only.includes(m.group)).map((m) => m.id);
+      s.models = await learnAll(this.book, before, results, (t) => { this.learning = t; }, only);
+      if (only.length === GROUPS.length || !s.learnedAt) s.learnedAt = this.d.now();
+      s.studied = [...new Set([...s.studied, ...known])];
+      s.lessons.unshift(...s.models.filter((m) => only.includes(m.group) && (m.changed || m.note)).map((m) => ({ at: this.d.now(), method: methodOf(m.method).name, group: m.group, text: [m.lesson, m.note].filter(Boolean).join(" "), status: m.status })));
       s.lessons.length = Math.min(s.lessons.length, 200);
       const n = (x: string) => s.models.filter((m) => m.status === x).length;
       const text = `Apprentissage terminé : ${n("validée")} validées, ${n("à l'essai")} à l'essai, ${n("en pause")} en pause`;
-      this.say("cerveau", text); this.d.notify(`🧠 ${text}`);
-      this.save();
+      this.say("cerveau", text); this.save(); this.d.notify(`🧠 ${text}`);
     } finally { this.learning = null; }
   }
 
@@ -115,44 +169,68 @@ export class TradingBot {
     if (this.busy) return;
     this.busy = true;
     try {
-      this.newDay();
       await this.followTrades();
       const found: { t: BotTrade; model: Model; m: Market }[] = [];
       for (const m of MARKETS) found.push(...await this.scan(m));
       this.decide(found);
       this.review();
-      if (this.d.now() - this.state.learnedAt >= LEARN_EVERY) {
-        for (const m of MARKETS) await this.loadHistory(m);
-        await this.learn();
-      }
+      for (const m of MARKETS) await this.watchPrice(m);
+      if (this.d.now() - this.state.learnedAt >= LEARN_EVERY) for (const m of MARKETS) await this.loadHistory(m);
+      await this.study();
+      this.watch();
+      this.lastTick = this.d.now();
       this.save();
-    } finally { this.busy = false; }
+      if (this.failures >= 5) this.d.notify("✅ Le bot refonctionne.");
+      this.failures = 0;
+    } catch (e) { this.failed(e); } finally { this.busy = false; }
   }
-  private newDay() {
-    const s = this.state, date = dayOf(this.d.now());
-    if (s.day.date !== date) s.day = { date, start: this.equity(), halted: false };
+  /** Une panne passagère est notée. Au bout de 5 de suite, le téléphone est prévenu. */
+  failed(e: unknown) {
+    this.d.log(`Erreur : ${errText(e)}`);
+    if (++this.failures === 5) this.d.notify(`🚨 Le bot n'arrive plus à travailler depuis 5 essais : ${errText(e)}`);
   }
-  private checkDay() {
-    const d = this.state.day;
-    if (d.halted || this.equity() > d.start * (1 - LIMITS.dayLossPct / 100)) return;
-    d.halted = true;
-    const text = `Perte du jour de ${LIMITS.dayLossPct} % atteinte : plus de nouveau trade jusqu'à demain`;
-    this.say("risque", text, undefined, true); this.d.notify(`🛑 ${text}`);
+  /** Prévient si des prix manquent depuis 15 minutes, et donne un signe de vie chaque matin. */
+  private watch() {
+    const now = this.d.now(), names = (l: Market[]) => l.map((m) => m.name).join(", ");
+    for (const m of MARKETS) if (this.problems.has(m.id)) { if (!this.blind.has(m.id)) this.blind.set(m.id, now); } else this.blind.delete(m.id);
+    const lost = MARKETS.filter((m) => !this.blindTold.has(m.id) && now - (this.blind.get(m.id) ?? now) >= 15 * MIN), back = MARKETS.filter((m) => this.blindTold.has(m.id) && !this.blind.has(m.id));
+    for (const m of lost) this.blindTold.add(m.id);
+    for (const m of back) this.blindTold.delete(m.id);
+    if (lost.length) this.d.notify(`⚠️ Prix absents depuis 15 minutes : ${names(lost)}. Leurs stops ne sont plus surveillés tant que ça dure.`);
+    if (back.length) this.d.notify(`✅ Prix revenus : ${names(back)}.`);
+    const d = new Date(now), today = d.toDateString();
+    if (d.getHours() < 9 || this.state.hello === today) return;
+    this.state.hello = today;
+    this.d.notify(`☀️ Le bot tourne. Compte fictif : ${this.equity().toFixed(2)} €, ${this.live(true).length} trade(s) ouvert(s)${this.state.paused ? ", en pause" : ""}. Pas de message demain matin = bot arrêté.`);
+  }
+  private checkLimits() {
+    const s = this.state;
+    roll(s, this.equity(), this.d.now());
+    for (const t of trips(s, this.equity())) {
+      const text = t === "jour" ? `Perte du jour de ${LIMITS.dayLossPct} % atteinte : plus de nouveau trade jusqu'à demain`
+        : t === "semaine" ? `Perte de la semaine de ${LIMITS.weekLossPct} % atteinte : plus de nouveau trade jusqu'à lundi`
+        : `Arrêt complet : le compte a perdu ${LIMITS.stopPct} % depuis son plus haut. Tout est fermé et le bot est en pause`;
+      this.say("risque", text, undefined, true);
+      if (t === "arrêt complet") { s.paused = true; this.closeOpen(); }
+      this.save(); this.d.notify(`🛑 ${text}`);
+    }
   }
 
   /** Fait avancer les trades ouverts, y compris sur la période où le bot était éteint. */
   private async followTrades() {
     for (const id of new Set(this.state.open.map((t) => t.market))) {
-      const m = marketOf(id), list = this.state.open.filter((t) => t.market === id), idle = this.d.now() - Math.min(...list.map((t) => Math.max(t.seen, t.openedAt)));
+      const m = marketOf(id), list = this.state.open.filter((t) => t.market === id), since = Math.min(...list.map((t) => Math.max(t.seen, t.openedAt))), idle = this.d.now() - since;
       const [interval, range] = idle < 10 * MIN ? ["1m", "1d"] as const : idle < 6 * HOUR ? ["1m", "5d"] as const : idle < 25 * 24 * HOUR ? ["5m", "1mo"] as const : ["1h", "730d"] as const;
-      const c = await this.get(m, interval, range);
+      let c = await this.get(m, interval, range);
+      // La journée de Yahoo vient de recommencer : on relit plus loin pour n'oublier aucune minute.
+      if (c && range === "1d" && (c.candles[0]?.t ?? Infinity) > since + MIN) c = await this.get(m, interval, "5d") ?? c;
       if (!c) continue;
       for (const t of list) {
         for (const b of c.candles) step(t, m, b, INTERVALS[interval]);
         if (t.closedAt !== undefined) this.finish(t, m);
       }
     }
-    this.checkDay();
+    this.checkLimits();
   }
   private finish(t: BotTrade, m: Market) {
     const s = this.state, pnl = t.r * t.riskEur;
@@ -160,6 +238,7 @@ export class TradingBot {
     s.open = s.open.filter((x) => x !== t); s.closed.push(t); s.balance += pnl;
     // Seuls les trades à blanc les plus anciens sont oubliés.
     if (s.closed.length > 5000) { const i = s.closed.findIndex((x) => !x.riskEur); s.closed.splice(Math.max(0, i), 1); }
+    this.save(); // avant tout message : un arrêt brutal ne doit pas effacer un trade annoncé
     if (!t.riskEur) return this.say("exécution", `À blanc, ${m.name} fermé (${t.why}) : ${t.r.toFixed(2)} R`, m.id);
     const text = `${m.name} fermé (${t.why}) : ${eur(pnl)}`;
     this.say("exécution", text, m.id, pnl < 0); this.d.notify(`${pnl >= 0 ? "✅" : "❌"} ${text}`);
@@ -215,17 +294,11 @@ export class TradingBot {
         continue;
       }
       if (s.paused) { refuse(t, m, "le bot est en pause"); continue; }
-      if (s.day.halted) { refuse(t, m, "perte maximum du jour atteinte"); continue; }
       if (found.some((x) => x.m === m && x.model.weight && x.t.dir !== t.dir)) { refuse(t, m, "deux méthodes se contredisent", "cerveau"); continue; }
-      if (this.live(true).some((x) => x.market === m.id)) { refuse(t, m, "un trade est déjà ouvert sur ce marché"); continue; }
-      const equity = this.equity(), wanted = (equity * LIMITS.riskPct * model.weight) / 100, open = this.live(true).reduce((a, x) => a + x.riskEur, 0);
-      if (open + wanted > (equity * LIMITS.openRiskPct) / 100) { refuse(t, m, `déjà ${LIMITS.openRiskPct} % du compte en jeu`); continue; }
-      const first = t.legs[0]!;
-      if (Math.abs(first.target - t.entry) < LIMITS.minTargetVsCost * (first.risk - Math.abs(t.entry - t.stop))) { refuse(t, m, "les frais mangent trop du gain visé"); continue; }
-      const used = this.live(true).reduce((a, x) => a + (x.riskEur * exposure(x)) / marketOf(x.market).leverage, 0);
-      const room = ((equity * LIMITS.marginPct) / 100 - used) / (exposure(t) / m.leverage), risk = Math.min(wanted, room);
-      if (risk < wanted / 4) { refuse(t, m, "pas assez de marge disponible"); continue; }
-      t.riskEur = risk; s.open.push(t);
+      const equity = this.equity(), verdict = allow(s, equity, this.live(true), t, m, model.weight);
+      if ("why" in verdict) { refuse(t, m, verdict.why); continue; }
+      const { risk } = verdict;
+      t.riskEur = risk; s.open.push(t); this.save();
       const p = (x: number) => x.toFixed(m.digits);
       const text = `${t.dir > 0 ? "Achat" : "Vente"} ${m.name} à ${p(t.entry)}, stop ${p(t.stop)}, objectif ${t.legs.map((l) => p(l.target)).join(" / ")}, risque ${risk.toFixed(0)} €`;
       this.say("risque", `${m.name} accepté : ${((100 * risk) / equity).toFixed(2)} % du compte en jeu`, m.id);
@@ -247,18 +320,75 @@ export class TradingBot {
     }
   }
 
-  setPaused(on: boolean) { this.state.paused = on; this.say("cerveau", on ? "Pause : plus de nouveau trade. Les stops restent actifs." : "Reprise des trades"); this.save(); }
-  /** Ferme les trades au dernier prix et met en pause. */
-  async closeAll() {
-    this.state.paused = true;
-    await this.followTrades();
+  setPaused(on: boolean) {
+    const s = this.state;
+    // Reprendre après un arrêt complet est une décision humaine : la limite repart du solde actuel.
+    if (!on && s.stopped) { s.stopped = false; s.peak = this.equity(); }
+    s.paused = on; this.say("cerveau", on ? "Pause : plus de nouveau trade. Les stops restent actifs." : "Reprise des trades"); this.save();
+  }
+  /** Ferme les trades au dernier prix connu. */
+  private closeOpen() {
     for (const t of [...this.state.open]) {
       const m = marketOf(t.market), q = this.quotes.get(t.market);
       if (!q) { this.say("exécution", `${m.name} : prix absent, trade laissé ouvert`, m.id, true); continue; }
       closeNow(t, m, q.price, Math.max(q.at, t.openedAt)); t.reviewed = true; t.mistake = null;
       this.finish(t, m);
     }
+  }
+  async closeAll() {
+    this.state.paused = true;
+    await this.followTrades();
+    this.closeOpen();
     this.save();
+  }
+  /** Rejoue les 2 ans de prix comme si le bot avait tourné. */
+  async backtest() {
+    if (!this.ready) throw new Error("Les prix ne sont pas encore chargés. Réessaie dans une minute.");
+    if (this.testing !== null) return;
+    this.testing = "0 %";
+    try { this.report = await runStarts(new Map(this.book), START, (p) => { this.testing = `${Math.round(p * 100)} %`; }); }
+    finally { this.testing = null; }
+  }
+
+  /** Garde les prix à jour, même sans trade. Un marché fermé est relu toutes les 10 minutes. */
+  private async watchPrice(m: Market) {
+    const had = this.recent.get(`${m.id} 1m`), now = this.d.now();
+    if (!had || now - had.at >= (now - had.chart.at > 2 * HOUR ? 10 * MIN : 50_000)) await this.fresh(m, "1m", 0);
+  }
+  /** Lit les bougies courtes si celles en mémoire ont plus de `maxAge` ms. Deux demandes en même temps n'en font qu'une. */
+  private async fresh(m: Market, interval: "1m" | "5m", maxAge: number): Promise<Chart | null> {
+    const key = `${m.id} ${interval}`, had = this.recent.get(key);
+    if (had && this.d.now() - had.at < maxAge) return had.chart;
+    if (!this.asking.has(key)) this.asking.set(key, this.get(m, interval, interval === "1m" ? "1d" : "5d")
+      .then((chart) => { if (chart) this.recent.set(key, { at: this.d.now(), chart }); }).finally(() => this.asking.delete(key)));
+    await this.asking.get(key);
+    return this.recent.get(key)?.chart ?? null;
+  }
+  /** Bougies en direct, avec celle en cours. */
+  async liveCandles(id: string, frame: Frame): Promise<{ candles: Candle[]; zone: { from: number; to: number } | null; live: boolean }> {
+    const m = MARKETS.find((x) => x.id === id);
+    if (!m) throw new Error("Marché inconnu.");
+    const short = await this.fresh(m, frame === "5m" || frame === "15m" ? "5m" : "1m", 9000), now = short ? [...short.candles, ...(short.current ? [short.current] : [])] : [];
+    const live = this.d.now() - (this.quotes.get(id)?.at ?? 0) < FRESH_MS;
+    if (frame === "1m" || frame === "5m") return { candles: now.slice(-240), zone: null, live };
+    if (frame === "15m") return { candles: group(now, 15 * MIN).slice(-200), zone: null, live };
+    const hours = this.book.get(id)?.c ?? [], end = (hours.at(-1)?.t ?? -HOUR) + HOUR, all = [...hours, ...group(now.filter((b) => b.t >= end), HOUR)];
+    if (frame === "1h") return { candles: all.slice(-160), zone: busiest(hours), live };
+    return { candles: group(all, frame === "4h" ? 4 * HOUR : 24 * HOUR).slice(-160), zone: null, live };
+  }
+  async news(id: string): Promise<News[]> {
+    const m = MARKETS.find((x) => x.id === id), had = this.headlines.get(id), now = this.d.now();
+    if (!m || !this.d.news) return [];
+    if (had && now - had.at < 10 * MIN) return had.list;
+    let list = had?.list ?? [];
+    try { list = await this.d.news(m); } catch (e) { this.d.log(errText(e)); }
+    this.headlines.set(id, { at: now, list });
+    return list;
+  }
+  /** Variation sur 24 heures, en %. */
+  private change(id: string): number | null {
+    const q = this.quotes.get(id), c = this.book.get(id)?.c, old = q && c?.findLast((b) => b.t + HOUR <= q.at - 24 * HOUR);
+    return q && old ? (q.price / old.c - 1) * 100 : null;
   }
 
   private regimeOf(id: string): Regime | null { return this.book.get(id)?.regime.at(-1) ?? null; }
@@ -269,18 +399,18 @@ export class TradingBot {
     for (const t of real) { const d = days[dayOf(t.closedAt!)] ??= { pnl: 0, n: 0 }; d.pnl += t.r * t.riskEur; d.n++; }
     const line = (t: BotTrade) => ({ ...t, name: marketOf(t.market).name, digits: marketOf(t.market).digits, methodName: methodOf(t.method).name, pnl: t.closedAt === undefined ? this.pnl(t) : t.r * t.riskEur, nowR: t.closedAt === undefined ? openR(t, marketOf(t.market), this.quotes.get(t.market)?.price ?? t.entry, now) : t.r });
     return {
-      now, start: START, balance: s.balance, equity: this.equity(), today: this.equity() - s.day.start, halted: s.day.halted, paused: s.paused, learning: this.learning, learnedAt: s.learnedAt, limits: LIMITS,
+      now, start: START, balance: s.balance, equity: this.equity(), today: this.equity() - s.day.start, halted: s.day.halted, weekHalted: s.week.halted, week: this.equity() - s.week.start, peak: s.peak, stopped: s.stopped, ready: this.ready, lastTick: this.lastTick, testing: this.testing, paused: s.paused, learning: this.learning, learnedAt: s.learnedAt, limits: LIMITS,
       openRisk: this.live(true).reduce((a, t) => a + t.riskEur, 0), closedCount: real.length, won: real.filter((t) => t.r > 0).length, dryCount: s.closed.length - real.length, avgR: score(real.map((t) => t.r)).avg,
-      markets: MARKETS.map((m) => ({ id: m.id, name: m.name, group: m.group, digits: m.digits, price: this.quotes.get(m.id)?.price ?? null, at: this.quotes.get(m.id)?.at ?? null, open: now - (this.quotes.get(m.id)?.at ?? 0) < FRESH_MS + HOUR, regime: this.regimeOf(m.id), problem: this.problems.get(m.id) ?? null })),
+      markets: MARKETS.map((m) => ({ id: m.id, name: m.name, group: m.group, digits: m.digits, change: this.change(m.id), price: this.quotes.get(m.id)?.price ?? null, at: this.quotes.get(m.id)?.at ?? null, open: now - (this.quotes.get(m.id)?.at ?? 0) < FRESH_MS + HOUR, regime: this.regimeOf(m.id), problem: this.problems.get(m.id) ?? null })),
       open: s.open.map(line), closed: s.closed.slice(-80).reverse().map(line), days, mistakes, refusals: s.refusals.slice(0, 30), refusalCount: s.refusals.length, lessons: s.lessons.slice(0, 30), events: this.events.slice(0, 60),
       methods: METHODS.map((m) => ({ id: m.id, name: m.name, about: m.about })), models: s.models,
     };
   }
-  /** Bougies pour le graphique ou pour revoir un trade. */
-  candles(market: string, tradeId?: string): { candles: Candle[]; zone: { from: number; to: number } | null } {
+  /** Bougies d'une heure autour d'un trade, pour le revoir. */
+  candles(market: string, tradeId: string): { candles: Candle[]; zone: { from: number; to: number } | null } {
     const c = this.book.get(market)?.c ?? [];
-    const t = tradeId ? [...this.state.closed, ...this.state.open].find((x) => x.id === tradeId) : undefined;
-    if (!t) return { candles: c.slice(-160), zone: busiest(c) };
+    const t = [...this.state.closed, ...this.state.open].find((x) => x.id === tradeId);
+    if (!t) return { candles: [], zone: null };
     const a = c.findLastIndex((b) => b.t <= t.openedAt), b = t.closedAt === undefined ? c.length : c.findLastIndex((x) => x.t <= t.closedAt!);
     return { candles: c.slice(Math.max(0, a - 60), b + 30), zone: busiest(c.slice(0, Math.max(0, a))) };
   }

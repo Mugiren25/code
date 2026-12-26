@@ -30,7 +30,8 @@ export const marketOf = (id: string) => MARKETS.find((m) => m.id === id)!;
 export const HOUR = 3_600_000;
 export const INTERVALS = { "1m": 60_000, "5m": 300_000, "1h": HOUR } as const;
 export type Interval = keyof typeof INTERVALS;
-export interface Chart { candles: Candle[]; price: number; at: number }
+/** `current` = bougie pas encore terminée : pour l'affichage seulement, jamais pour décider. */
+export interface Chart { candles: Candle[]; price: number; at: number; current?: Candle | null }
 
 /** Nettoie la réponse : heures alignées, trous retirés, bougie encore en cours retirée. */
 export function parseChart(raw: unknown, size: number): Chart {
@@ -46,7 +47,31 @@ export function parseChart(raw: unknown, size: number): Chart {
       : { t, o, h: Math.max(h, o, c), l: Math.min(l, o, c), c, v });
   });
   const all = [...by.values()].sort((a, b) => a.t - b.t);
-  return { candles: all.filter((x) => x.t + size <= at), price, at };
+  const last = all.at(-1);
+  return { candles: all.filter((x) => x.t + size <= at), price, at, current: last && last.t + size > at ? last : null };
+}
+
+/** Regroupe des bougies en bougies plus longues. */
+export function group(c: Candle[], size: number): Candle[] {
+  const out: Candle[] = [];
+  for (const b of c) {
+    const t = Math.floor(b.t / size) * size, p = out.at(-1);
+    if (p?.t === t) { p.h = Math.max(p.h, b.h); p.l = Math.min(p.l, b.l); p.c = b.c; p.v += b.v; } else out.push({ ...b, t });
+  }
+  return out;
+}
+
+/** Au-delà de cet écart d'une bougie à l'autre, en %, le prix est suspect. */
+export const SUSPECT: Record<Group, number> = { "forex": 8, "indice": 20, "matières": 30, "crypto": 35 };
+/** Retire les prix aberrants : une bougie très loin de la précédente, que la suivante ne confirme pas. */
+export function despike(c: Candle[], limitPct: number): Candle[] {
+  const out: Candle[] = [], far = (x: number, ref: number) => Math.abs(x / ref - 1) * 100 > limitPct;
+  c.forEach((b, i) => {
+    const p = out.at(-1)?.c, next = c[i + 1];
+    if (p !== undefined && [b.o, b.h, b.l, b.c].some((x) => far(x, p)) && (!next || !far(next.c, p))) return;
+    out.push(b);
+  });
+  return out;
 }
 
 /** Ajoute les nouvelles bougies à celles déjà connues. */

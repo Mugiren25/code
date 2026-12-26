@@ -100,12 +100,12 @@ export function learnOne(book: Book, method: Method, group: Group, old?: Model, 
 
 export const GROUPS: Group[] = ["matières", "crypto", "forex", "indice"];
 /** Rend la main entre deux méthodes pour que la page reste vivante. */
-export async function learnAll(book: Book, old: Model[] = [], live: (m: MethodId, g: Group) => number[] = () => [], progress: (text: string) => void = () => {}): Promise<Model[]> {
+export async function learnAll(book: Book, old: Model[] = [], live: (m: MethodId, g: Group) => number[] = () => [], progress: (text: string) => void = () => {}, only: Group[] = GROUPS): Promise<Model[]> {
   const out: Model[] = [];
   for (const group of GROUPS) for (const method of METHODS) {
     const had = old.find((o) => o.method === method.id && o.group === group);
-    // Prix indisponibles pour cette famille : on garde ce qu'on savait.
-    if (!MARKETS.some((m) => m.group === group && book.has(m.id))) { if (had) out.push(had); continue; }
+    // Prix indisponibles, ou famille non demandée : on garde ce qu'on savait.
+    if (!only.includes(group) || !MARKETS.some((m) => m.group === group && book.has(m.id))) { if (had) out.push(had); continue; }
     progress(`${method.name}, ${group}`);
     out.push(learnOne(book, method, group, had, live(method.id, group)));
     await new Promise((r) => setImmediate(r));

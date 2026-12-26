@@ -1,4 +1,4 @@
-﻿# Lance une action du bot : start, report, panic, resume, check, setup-real, start-real, resume-real.
+﻿# Lance une action du bot : start, report, panic, resume, check, setup-real, start-real, resume-real, trading.
 param([string]$action = 'start')
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
@@ -32,7 +32,14 @@ switch ($action) {
     [IO.File]::WriteAllText($state, $text, (New-Object Text.UTF8Encoding $false))
     Write-Host 'Achats réactivés. Tu peux redémarrer le bot.'
   }
-  'start' {
+  { $_ -in 'start', 'trading' } {
+    if ($action -eq 'trading') {
+      $botArgs = @('src/trading/index.ts')
+      try { $host.UI.RawUI.WindowTitle = 'Bot de trading (demo)' } catch { }
+      # Les alertes partent sur le téléphone déjà relié au bot memecoin, sans copier son token.
+      $phone = Join-Path $env:LOCALAPPDATA 'memecoin-bot/telegram.json'
+      if (-not (Test-Path (Join-Path $PSScriptRoot 'telegram.json')) -and (Test-Path $phone)) { $env:TRADING_PHONE = $phone }
+    }
     if ($real) { $host.UI.RawUI.WindowTitle = 'PolarTrade - ARGENT REEL'; Write-Host 'ARGENT RÉEL' -ForegroundColor Red }
     try {
       # Empêche la mise en veille tant que cette fenêtre est ouverte, et désactive la sélection
@@ -43,7 +50,7 @@ switch ($action) {
       if ([Win.Api]::GetConsoleMode($h, [ref]$mode)) { [Win.Api]::SetConsoleMode($h, [uint32](($mode -band 0xFFFFFFBFL) -bor 0x80)) | Out-Null }
     } catch { Write-Host "Attention : la mise en veille de l'ordinateur arrêtera le bot." }
     Write-Host 'Laisse cette fenêtre ouverte. Pour arrêter le bot : Ctrl+C, ou ferme-la.'
-    $env:BOT_SWITCH = '1' # la page peut demander de changer de mode
+    if ($action -eq 'start') { $env:BOT_SWITCH = '1' } # la page peut demander de changer de mode
     $env:BOT_OPEN = '1' # ouvre le tableau de bord dans le navigateur, au premier démarrage seulement
     while ($true) {
       $began = Get-Date

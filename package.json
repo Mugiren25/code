@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/index.ts",
+    "trading": "node src/trading/index.ts",
     "check": "node src/check.ts",
     "import": "node src/import.ts",
     "setup-real": "node src/setup-real.ts",

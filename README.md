@@ -25,6 +25,17 @@ npm start
 
 Après `npm run panic` sans Telegram, pour reprendre : arrête le bot, mets `"paused": false` dans `data/state.json`, relance.
 
+## Bot de trading multi-marchés (démo)
+Sous Windows, extrais le zip et double-clique sur `INSTALLER-BOT-TRADING.bat` : il crée le raccourci « Bot de trading (demo) » sur le bureau, dans son propre dossier (`%LOCALAPPDATA%\bot-trading`), sans clé et sans toucher au bot memecoin. Ailleurs : `npm run trading`. Page : http://127.0.0.1:4175. Le code d'accès est écrit dans la fenêtre du bot, et le raccourci Windows ouvre la page tout seul. Les deux bots peuvent tourner en même temps.
+
+- **Argent fictif (10 000 €), vrais prix** de Yahoo Finance : or, argent, pétrole, Bitcoin, Ethereum, Solana, EUR/USD, GBP/USD, USD/JPY, Nasdaq. Aucun code ne passe d'ordre réel. Or, argent, pétrole et Nasdaq ont environ 10 minutes de retard.
+- **5 méthodes** : tendance, cassure, retour à la moyenne, élan, retournement. Décisions sur les bougies d'une heure terminées. Les graphiques en direct (de 1 minute à 1 jour) et les actualités servent seulement à l'affichage. Pour les cryptos, les actualités sont en anglais.
+- **Limites** : 1 % du compte par trade, 3 % en jeu au total, arrêt à −3 % par jour, −6 % par semaine, et arrêt complet juste avant −10 % depuis le plus haut (tout est fermé, et toi seul peux reprendre). Près d'une limite, la mise se réduit. Un trou de prix peut quand même faire perdre plus que prévu : dans le backtest, un trade sur le pétrole a perdu 2 % au lieu de 1 %.
+- **Apprentissage** chaque semaine : les réglages sont choisis sur le début des prix et jugés sur la fin. Une méthode sans preuve trade avec un quart de mise ou à blanc.
+- **Backtest** du bot entier depuis la page, avec 6 dates de départ. Verdict « solide » seulement si tous les départs gagnent, sans arrêt complet, avec 100 trades et un indice de preuve d'au moins 2. Même alors, compte 3 mois et 100 trades en démo avant de penser au réel. Écart, glissement et frais de nuit sont des estimations. Le contrat à terme change plusieurs fois par an, ce qui crée parfois de faux mouvements dans l'historique.
+- **Alertes** sur le téléphone relié au bot memecoin, ou avec `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID`. Un message arrive chaque matin après 9 h : s'il manque, le bot est arrêté. Ordinateur éteint, aucune alerte ne peut partir.
+- Données dans `data/trading/`, avec 3 sauvegardes. Pour repartir de zéro, renomme ce dossier.
+
 ## Sur Windows, sans ligne de commande
 Extrais le zip, puis double-clique sur `INSTALLER-WINDOWS.bat`. Il installe tout dans `%LOCALAPPDATA%\memecoin-bot`, sans droits administrateur, et crée un dossier `Bot memecoin` sur le bureau.
 

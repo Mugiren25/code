@@ -1,30 +1,37 @@
 /** Démarre le bot de trading en démo : argent fictif, vrais prix. */
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { sleep } from "../http.ts";
 import { Store } from "../store.ts";
 import { Phone } from "../telegram.ts";
 import { TradingBot } from "./bot.ts";
 import { fetchChart } from "./data.ts";
-import { serveTrading } from "./web.ts";
+import { fetchNews } from "./news.ts";
+import { accessCode, markRunning, serveTrading } from "./web.ts";
 
 const DIR = join("data", "trading");
 const log = (t: string) => console.log(`${new Date().toISOString()} ${t}`);
 
 async function main() {
-  const store = new Store(DIR), unlock = store.lock();
-  process.on("exit", unlock);
+  if (existsSync(".env")) process.loadEnvFile(".env");
+  const unlock = new Store(DIR).lock(), run = markRunning(join(DIR, "en-marche"));
+  process.on("exit", (code) => { unlock(); if (code === 0) run.clean(); });
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, () => process.exit(0));
-  // Envoi seulement : les commandes Telegram restent au bot memecoin.
-  const phone = new Phone("telegram.json", undefined, log);
-  const bot = new TradingBot({ fetch: fetchChart, path: join(DIR, "state.json"), now: Date.now, log, notify: (t) => void phone.send(`[Trading démo] ${t}`) });
+  // Envoi seulement : les commandes Telegram restent au bot memecoin. Les variables d'environnement passent avant le fichier.
+  const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: chatId } = process.env;
+  const phone = token && chatId ? new Phone(join(DIR, "aucun.json"), { token, chatId }, log) : new Phone(process.env.TRADING_PHONE || "telegram.json", undefined, log);
+  const notify = (t: string) => { log(`Message : ${t}`); void phone.send(`[Trading démo] ${t}`); };
+  const bot = new TradingBot({ fetch: fetchChart, news: fetchNews, path: join(DIR, "state.json"), now: Date.now, log, notify });
+  if (run.crashed) notify("⚠️ Le bot a redémarré après un arrêt anormal. Il reprend ses trades ouverts et vérifie leurs stops.");
+  if (phone.status.state !== "on") log("Téléphone non relié : aucune alerte ne sera envoyée.");
   log("Compte démo : argent fictif, aucun ordre réel.");
-  serveTrading(4175, bot, log);
+  serveTrading(4175, bot, log, accessCode(join(DIR, "code.txt")));
   while (true) {
-    try { await bot.start(); break; } catch (e) { log(`${(e as Error).message} Nouvel essai dans 30 secondes.`); await sleep(30_000); }
+    try { await bot.start(); break; } catch (e) { bot.failed(e); log("Nouvel essai dans 30 secondes."); await sleep(30_000); }
   }
   while (true) {
     const began = Date.now();
-    try { await bot.tick(); } catch (e) { log(`Erreur : ${(e as Error).message}`); }
+    await bot.tick();
     await sleep(Math.max(5000, 60_000 - (Date.now() - began)));
   }
 }

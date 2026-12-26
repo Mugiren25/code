@@ -1,12 +1,15 @@
 ﻿# Installe ou met a jour le bot pour l'utilisateur courant, sans droits administrateur.
 # Garde .env, telegram.json, config.json et data s'ils existent deja.
+# -Trading : installe le bot de trading (demo) dans son propre dossier, sans cle et sans toucher au bot memecoin.
+param([switch]$Trading)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $src = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$app = Join-Path $env:LOCALAPPDATA 'memecoin-bot'
+$app = Join-Path $env:LOCALAPPDATA $(if ($Trading) { 'bot-trading' } else { 'memecoin-bot' })
+$steps = if ($Trading) { 2 } else { 4 }
 $nodeDir = Join-Path $app 'node'
 $node = Join-Path $nodeDir 'node.exe'
 $envFile = Join-Path $app '.env'
@@ -29,18 +32,19 @@ function Write-Text([string]$path, [string]$text) {
 }
 
 try {
-  Write-Host "`nBot memecoin : SIMULATION, aucun argent réel, aucune clé de wallet.`n" -ForegroundColor Cyan
-  if (-not (Test-Path "$app/config.json") -and -not (Test-Path "$src/config.json")) {
+  if ($Trading) { Write-Host "`nBot de trading : DÉMO, argent fictif, aucune clé demandée.`n" -ForegroundColor Cyan }
+  else { Write-Host "`nBot memecoin : SIMULATION, aucun argent réel, aucune clé de wallet.`n" -ForegroundColor Cyan }
+  if (-not $Trading -and -not (Test-Path "$app/config.json") -and -not (Test-Path "$src/config.json")) {
     throw "config.json est absent. Il est dans le zip envoyé par Claude, pas sur GitHub."
   }
-  foreach ($lock in "$app/data/bot.lock", "$app/data-live/bot.lock") {
+  foreach ($lock in "$app/data/bot.lock", "$app/data-live/bot.lock", "$app/data/trading/bot.lock") {
     if ((Test-Path $lock) -and ((Get-Date) - (Get-Item $lock).LastWriteTime).TotalSeconds -lt 60) {
       throw "Le bot tourne encore. Ferme sa fenêtre, attends une minute, puis relance l'installation."
     }
   }
   New-Item -ItemType Directory -Force $app, "$app/data" | Out-Null
 
-  Write-Host '1/4 Node.js (site officiel, somme de contrôle vérifiée)'
+  Write-Host "1/$steps Node.js (site officiel, somme de contrôle vérifiée)"
   if (-not (Test-Path $node)) {
     $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' }
     $base = 'https://nodejs.org/dist/latest-v22.x'
@@ -59,16 +63,29 @@ try {
     Remove-Item $tmp -Recurse -Force
   }
 
-  Write-Host '2/4 Fichiers du bot'
+  Write-Host "2/$steps Fichiers du bot"
   if (Test-Path "$app/src") { Remove-Item "$app/src" -Recurse -Force }
   Copy-Item "$src/src" "$app/src" -Recurse
-  Copy-Item "$src/package.json", "$src/package-lock.json", "$src/config.example.json", "$src/deploy/windows/start.ps1", "$src/deploy/windows/run.bat" $app -Force
-  if (-not (Test-Path "$app/config.json")) { Copy-Item "$src/config.json" "$app/config.json" }
+  Copy-Item "$src/package.json", "$src/package-lock.json", "$src/deploy/windows/start.ps1", "$src/deploy/windows/run.bat" $app -Force
+  if (-not $Trading) { Copy-Item "$src/config.example.json" $app -Force }
+  if (-not $Trading -and -not (Test-Path "$app/config.json")) { Copy-Item "$src/config.json" "$app/config.json" }
   if (Test-Path "$src/wallets-a-retirer.json") { Copy-Item "$src/wallets-a-retirer.json" "$app/wallets-a-retirer.json" -Force }
   Set-Location $app
   $env:PATH = $nodeDir + [IO.Path]::PathSeparator + $env:PATH
   & $node "$nodeDir/node_modules/npm/bin/npm-cli.js" ci --omit=dev --ignore-scripts --no-audit --no-fund --silent
   if ($LASTEXITCODE -ne 0) { throw 'Le téléchargement des dépendances a échoué. Vérifie ta connexion et relance.' }
+
+  if ($Trading) {
+    try {
+      $shell = New-Object -ComObject WScript.Shell
+      $l = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Bot de trading (demo).lnk'))
+      $l.TargetPath = Join-Path $app 'run.bat'; $l.Arguments = 'trading'; $l.WorkingDirectory = $app; $l.Save()
+      Write-Host "`nInstallé. Double-clique sur 'Bot de trading (demo)' sur ton bureau." -ForegroundColor Green
+    } catch {
+      Write-Host "`nInstallé, mais sans raccourci. Pour démarrer : $app\run.bat trading" -ForegroundColor Yellow
+    }
+    exit 0
+  }
 
   Write-Host '3/4 Clés (elles restent sur ton ordinateur)'
   if (-not (Test-Path $envFile)) {
