@@ -1,0 +1,41 @@
+# Installe et lance le bot de trading sur un vrai Windows, comme le ferait l'utilisateur. Aucun secret, lecture seule.
+name: Bot de trading sur Windows
+on:
+  push:
+    branches: [claude/fervent-planck-g71d13]
+    paths: [.github/workflows/windows.yml, INSTALLER-BOT-TRADING.bat, "deploy/**", "src/trading/**", test/windows.ps1]
+permissions:
+  contents: read
+concurrency:
+  group: windows
+  cancel-in-progress: true
+jobs:
+  installation:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Installer, lancer, couper, relancer, mettre à jour
+        run: ./test/windows.ps1
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Types et tests
+        run: |
+          npx tsc --noEmit; $types = $LASTEXITCODE
+          $out = node --test 'test/*.test.ts' 2>&1 | Out-String; $code = $LASTEXITCODE
+          Write-Host $out
+          $lines = $out -split "`r?`n" | Where-Object { $_ -match '^\s*(not ok|✖|# (tests|pass|fail) |ℹ (tests|pass|fail) )' } | Select-Object -First 40
+          Write-Host "::notice title=Tests Windows::types $types, tests $code%0A$($lines -join '%0A')"
+          exit ($types + $code)
