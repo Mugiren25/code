@@ -44,7 +44,7 @@ export async function fetchNews(m: Market, now = Date.now()): Promise<News[]> {
         { headers: { "user-agent": "Mozilla/5.0" } }, { timeoutMs: 15_000, limiter }), lang));
     } catch (e) { problem = e; }
   };
-  for (const q of fr) await read(q, "fr");
+  await Promise.all(fr.map((q) => read(q, "fr")));
   if (pickNews(all, m.id, now).length < 5) await read(en, "en");
   if (!all.length && problem) throw problem;
   return pickNews(all, m.id, now);

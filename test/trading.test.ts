@@ -394,6 +394,15 @@ test("actualités : récentes, sur le bon marché, sans doublon, le français d'
   for (const m of MARKETS) assert.deepEqual(pickNews([], m.id, T0), []); // chaque marché a son sujet
 });
 
+test("actualités : gardées 10 minutes, et une panne est réessayée une minute plus tard", async () => {
+  const w = world(), MIN = 60_000; let asked = 0, down = false;
+  const bot = new TradingBot({ ...w.deps, news: async () => { asked++; if (down) throw new Error("panne"); return [{ title: `Titre ${asked}`, source: "", link: "https://a.fr", at: T0, lang: "fr" }]; } });
+  const at = async (t: number) => { w.set(T0 + t); return (await bot.news("or"))[0]?.title; };
+  assert.equal(await at(0), "Titre 1"); assert.equal(await at(9 * MIN), "Titre 1");
+  down = true; assert.equal(await at(11 * MIN), "Titre 1"); // panne : l'ancienne liste reste
+  down = false; assert.equal(await at(11 * MIN + 30_000), "Titre 1"); assert.equal(await at(12 * MIN), "Titre 3");
+  assert.deepEqual(await bot.news("inconnu"), []);
+});
 test("jamais de blocage silencieux : sans trade ouvert, le bot peut trader ou se déclare arrêté", () => {
   const t = openTrade(sig(), or, 1000, T0);
   for (let equity = 10_000; equity > 8_900; equity -= 0.5) for (const weight of [1, 0.25, 0.125]) {

@@ -438,9 +438,10 @@ export class TradingBot {
     const m = MARKETS.find((x) => x.id === id), had = this.headlines.get(id), now = this.d.now();
     if (!m || !this.d.news) return [];
     if (had && now - had.at < 10 * MIN) return had.list;
-    let list = had?.list ?? [];
-    try { list = await this.d.news(m); } catch (e) { this.d.log(errText(e)); }
-    this.headlines.set(id, { at: now, list });
+    let list = had?.list ?? [], at = now;
+    // En cas de panne, on garde l'ancienne liste et on réessaie une minute plus tard.
+    try { list = await this.d.news(m); } catch (e) { this.d.log(errText(e)); at = now - 9 * MIN; }
+    this.headlines.set(id, { at, list });
     return list;
   }
   /** Variation sur 24 heures, en %. */
