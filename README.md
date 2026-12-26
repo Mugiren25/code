@@ -28,6 +28,8 @@ Après `npm run panic` sans Telegram, pour reprendre : arrête le bot, mets `"pa
 ## Bot de trading multi-marchés (démo)
 Sous Windows, extrais le zip et double-clique sur `INSTALLER-BOT-TRADING.bat` : il crée le raccourci « Bot de trading (demo) » sur le bureau, dans son propre dossier (`%LOCALAPPDATA%\bot-trading`), sans clé et sans toucher au bot memecoin. Ailleurs : `npm run trading`. Page : http://127.0.0.1:4175. Le code d'accès est écrit dans la fenêtre du bot, et le raccourci Windows ouvre la page tout seul. Les deux bots peuvent tourner en même temps.
 
+Le zip se fabrique avec `node deploy/zip.ts Bot-de-trading.zip`. Une mise à jour se prépare à côté de la version en place et ne la remplace qu'après avoir démarré pour de vrai. Relancer l'installation répare un bot abîmé, sans toucher au compte.
+
 - **Page en 7 écrans** : Globe (pays dans l'actualité, prochaines annonces), Graphiques, Quant, Saisons, Pays, Compte rapide et Compte lent. Une bande rouge montre d'abord les alertes du bot, puis les titres du monde. Tout sauf les deux comptes sert à comprendre : le bot ne décide jamais avec.
 - **Argent fictif, vrais prix** de Yahoo Finance : or, argent, pétrole, Bitcoin, Ethereum, Solana, EUR/USD, GBP/USD, USD/JPY, Nasdaq. Aucun code ne passe d'ordre réel. Or, argent, pétrole et Nasdaq ont environ 10 minutes de retard.
 - **Deux comptes séparés de 10 000 €**, chacun avec ses trades et ses boutons Pause et Tout fermer :

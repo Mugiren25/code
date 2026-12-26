@@ -46,4 +46,6 @@ async function main() {
     await sleep(Math.max(5000, 60_000 - (Date.now() - began)));
   }
 }
+// « --verifier » : tous les fichiers viennent d'être chargés, rien n'est lancé. S'il en manque un, Node s'est arrêté en erreur avant cette ligne.
+if (process.argv.includes("--verifier")) process.exit(0);
 main().catch((e) => { console.error(`ERREUR : ${(e as Error).message}`); process.exit(1); });

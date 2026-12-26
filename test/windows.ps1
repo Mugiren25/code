@@ -22,11 +22,12 @@ function As-Explorer([scriptblock]$run) {
   $mine = $env:PSModulePath; $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
   try { & $run } finally { $env:PSModulePath = $mine }
 }
-function Install {
-  Set-Content "$env:RUNNER_TEMP\vide.txt" ''
-  Start-Process cmd.exe "/s /c `"`"$from\INSTALLER-BOT-TRADING.bat`"`"" -NoNewWindow -Wait -RedirectStandardInput "$env:RUNNER_TEMP\vide.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\sortie.txt"
-  [IO.File]::ReadAllText("$env:RUNNER_TEMP\sortie.txt")
-}
+Set-Content "$env:RUNNER_TEMP\vide.txt" ''
+function Run-Bat([string]$line, [string]$to) { Start-Process cmd.exe "/s /c `"$line`"" -NoNewWindow -PassThru -RedirectStandardInput "$env:RUNNER_TEMP\vide.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\$to.txt" }
+function Read-End($process, [string]$from) { if (-not $process.WaitForExit(180000)) { throw 'toujours pas fini après 3 minutes' }; [IO.File]::ReadAllText("$env:RUNNER_TEMP\$from.txt") }
+function Install { Read-End (Run-Bat "`"$from\INSTALLER-BOT-TRADING.bat`"" 'sortie') 'sortie' }
+function Get-Version { [IO.File]::ReadAllText("$app\version.txt").Trim() }
+function Test-Starts { Push-Location $app; try { & "$app\node\node.exe" "$(Get-Version)/src/trading/index.ts" --verifier 2>&1 | Out-Null; $LASTEXITCODE -eq 0 } finally { Pop-Location } }
 # Le terminal de Windows 11 regroupe les fenêtres : on vise la bonne par son titre, comme un clic sur sa croix.
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -58,7 +59,7 @@ Set-Content "$meme\config.json" '{"temoin":1}'; Set-Content "$meme\data\state.js
 $before = (Get-ChildItem $meme -Recurse -File | Get-FileHash).Hash -join ''
 
 Check 'zip extrait' {
-  git archive --format=zip -o "$env:RUNNER_TEMP\Bot-de-trading.zip" HEAD INSTALLER-BOT-TRADING.bat package.json package-lock.json src deploy/windows
+  node deploy/zip.ts "$env:RUNNER_TEMP\Bot-de-trading.zip"; if ($LASTEXITCODE) { throw 'zip impossible' }
   Expand-Archive "$env:RUNNER_TEMP\Bot-de-trading.zip" $from
   "$([int]((Get-Item "$env:RUNNER_TEMP\Bot-de-trading.zip").Length / 1KB)) Ko"
 }
@@ -107,11 +108,42 @@ Check 'fermeture par la croix' {
   $n
 }
 Check 'journal sans code d''accès' { $j = [IO.File]::ReadAllText("$data\journal.txt"); if ($j.Contains([IO.File]::ReadAllText("$data\code.txt").Trim())) { throw 'code présent' }; if ($j -notmatch 'arrêté sans prévenir') { throw 'coupure absente du journal' }; "$(@($j -split "`n").Count) lignes" }
-Check 'mise à jour, lancée depuis PowerShell 7' {
+# Installations qui se passent mal : la version en place doit rester utilisable, et la fenêtre dire quoi faire.
+Check 'dossier extrait incomplet' {
+  $v = Get-Version; $bot = "$from\deploy\windows\bot.zip"; Move-Item $bot "$env:RUNNER_TEMP\bot.zip"
+  try { $o = Install } finally { Move-Item "$env:RUNNER_TEMP\bot.zip" $bot }
+  if ($o -notmatch 'incomplet' -or (Get-Version) -ne $v -or -not (Test-Starts)) { throw $o }
+}
+Check 'fichier retiré par un antivirus pendant l''installation' {
+  $v = Get-Version
+  $av = Start-Job { param($app, $v) while ($true) { try { Get-ChildItem "$app\bot-*\src\trading\analysis.ts" | Where-Object { $_.FullName -notlike "*$v*" } | ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction Stop; exit } } catch { }; Start-Sleep -Milliseconds 20 } } -ArgumentList $app, $v
+  try { $o = As-Explorer { Install } } finally { Remove-Job $av -Force }
+  if ($o -notmatch 'analysis\.ts' -or (Get-Version) -ne $v -or -not (Test-Starts)) { throw $o }
+}
+Check 'fichier tenu par un autre programme' {
+  $v = Get-Version; $h = [IO.File]::Open("$app\$v\src\trading\backtest.ts", 'Open', 'Read', 'Read')
+  try { $o = As-Explorer { Install } } finally { $h.Close() }
+  if ($o -notmatch 'Double-clique' -or (Get-Version) -eq $v -or -not (Test-Starts)) { throw $o }
+}
+Check 'deux installations en même temps' {
+  $one = As-Explorer { Run-Bat "`"$from\INSTALLER-BOT-TRADING.bat`"" 'premiere' }
+  Wait-For 30 { try { [IO.File]::Open("$app\installation.lock", 'Open', 'ReadWrite', 'None').Close(); $false } catch [IO.IOException] { $true } } | Out-Null
+  $two = As-Explorer { Install }; $o = Read-End $one 'premiere'
+  if ($two -notmatch 'déjà en cours' -or $o -notmatch 'Double-clique' -or -not (Test-Starts)) { throw "$o /// $two" }
+}
+Check 'fichier perdu après l''installation' {
+  Remove-Item "$app\$(Get-Version)\src\trading\analysis.ts"
+  $o = As-Explorer { Read-End (Run-Bat "`"$app\run.bat`" trading" 'lancement') 'lancement' }
+  if ($o -notmatch 'Relance INSTALLER-BOT-TRADING\.bat' -or (Get-Bot)) { throw $o }
+}
+Check 'réparation et mise à jour depuis l''ancienne disposition, lancées depuis PowerShell 7' {
+  # Les premières versions étaient directement dans le dossier du bot.
+  Remove-Item "$app\version.txt"; New-Item -ItemType Directory "$app\src\trading", "$app\node_modules\zod" | Out-Null; 'src\trading\bot.ts', 'node_modules\zod\index.js', 'package.json', 'package-lock.json' | ForEach-Object { Set-Content "$app\$_" '{}' }
   Remove-Item "$app\node" -Recurse -Force # pour télécharger Node une deuxième fois
   $h = (Get-FileHash "$data\code.txt").Hash; $o = Install
   if ($o -notmatch 'Double-clique') { throw $o }
   if ((Get-FileHash "$data\code.txt").Hash -ne $h) { throw 'code changé' }
+  $left = (Get-ChildItem $app).Name -join ' '; if ($left -ne "$(Get-Version) data node installation.lock run.bat start.ps1 version.txt") { throw "il reste : $left" }
 }
 Check 'relance après mise à jour' { if (Get-Bot) { throw 'le bot tournait encore' }; Start-Bot; $s = Wait-For 200 { $x = Get-State; if ($x.ready) { $x } }; if ($s.since -ne $script:since) { throw 'historique perdu' } }
 

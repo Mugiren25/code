@@ -34,8 +34,10 @@ switch ($action) {
   }
   { $_ -in 'start', 'trading' } {
     if ($action -eq 'trading') {
-      $botArgs = @('src/trading/index.ts')
       try { $host.UI.RawUI.WindowTitle = 'Bot de trading (demo)' } catch { }
+      $works = $false
+      try { $botArgs = @("$([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'version.txt')).Trim())/src/trading/index.ts"); & $node @botArgs --verifier; $works = $LASTEXITCODE -eq 0 } catch { }
+      if (-not $works) { Write-Host "`nUn fichier du bot manque ou est abîmé. Relance INSTALLER-BOT-TRADING.bat : il répare le bot et garde ton compte.`nSi ça recommence, envoie une photo de cette fenêtre à Claude." -ForegroundColor Yellow; break }
       # Les alertes partent sur le téléphone déjà relié au bot memecoin, sans copier son token.
       $phone = Join-Path $env:LOCALAPPDATA 'memecoin-bot/telegram.json'
       if (-not (Test-Path (Join-Path $PSScriptRoot 'telegram.json')) -and (Test-Path $phone)) { $env:TRADING_PHONE = $phone }

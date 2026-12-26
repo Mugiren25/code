@@ -22,7 +22,7 @@
 - Sûreté : code d'accès à la page, sauvegarde à chaque trade, 3 copies de secours, prix aberrants refusés, journal sur le disque sans aucune clé, alerte après 5 pannes de suite, après un arrêt brutal ou si des prix manquent 15 minutes, signe de vie chaque matin.
 - Page : graphiques en direct de 1 minute à 1 jour (retour en arrière, zoom, moyennes, type de marché, entrées et sorties du bot), carte « Prêt pour l'argent réel ? », actualités, 5 rôles en direct, graphique, trades ouverts, calendrier, refus, méthodes, leçons, replay. Boutons pause, reprendre, tout fermer, réapprendre.
 - Telegram : envoi seul, avec le téléphone déjà relié au bot memecoin, ou avec les variables d'environnement.
-- Windows : installateur séparé, `INSTALLER-BOT-TRADING.bat`, pour ne pas mettre à jour le bot memecoin en même temps.
+- Windows : installateur séparé, `INSTALLER-BOT-TRADING.bat`, pour ne pas mettre à jour le bot memecoin en même temps. Le bot est dans un seul fichier du zip. Chaque version a son dossier : la nouvelle ne remplace l'ancienne qu'après un vrai essai de démarrage.
 
 ## Résultats mesurés le 26/12/2026
 - Apprentissage : 1 combinaison validée sur 20 (élan sur le Nasdaq), 2 à l'essai avec un quart de mise, 17 à blanc. Sur du hasard pur, environ 5 % des combinaisons sont validées par erreur.
