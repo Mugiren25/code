@@ -13,6 +13,9 @@
 
 - [x] 8. Plan court confirmé : 8 corrections de sécurité, limites -6 % et -10 % (`risk.ts`), backtest du bot entier (`backtest.ts`), installateur Windows séparé.
 - [x] 9. Ajout demandé : graphiques en direct et actualités (`news.ts`) sur la page.
+- [x] 10. Backtest rendu fidèle au vrai bot, contrôlé en rejouant le vrai bot en accéléré.
+- [x] 11. Graphiques : retour en arrière, zoom, moyennes, type de marché, entrées et sorties. Carte « Prêt pour l'argent réel ? ».
+- [x] 12. Installation, lancement, coupure et mise à jour testés sur un vrai Windows (`test/windows.ps1`, `.github/workflows/windows.yml`).
 
 ## Laissé pour plus tard
 SQLite, Grafana et Prometheus, Slack et email, Capital.com, argent réel.

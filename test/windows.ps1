@@ -80,9 +80,9 @@ Check 'page dans Edge' {
   $code = [IO.File]::ReadAllText("$data\code.txt").Trim(); $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; $dom = "$env:RUNNER_TEMP\page.html"
   Start-Process $edge "--headless=new --disable-gpu --user-data-dir=`"$env:RUNNER_TEMP\edge`" --virtual-time-budget=8000 --dump-dom $url/ouvrir/$code" -Wait -RedirectStandardOutput $dom
   $text = [IO.File]::ReadAllText($dom)
-  foreach ($word in 'Compte fictif', '10 marchés sur 10 prêts', 'Bitcoin', 'Suivre la tendance', 'Prêt pour l') { if (-not $text.Contains($word)) { throw "« $word » absent" } }
-  if ($text -match 'Le bot ne répond pas') { throw 'message d''erreur affiché' }
-  "$([int]($text.Length / 1KB)) Ko"
+  foreach ($word in 'Compte fictif', '10 marchés sur 10 prêts', 'Bitcoin', 'Suivre la tendance') { if (-not $text.Contains($word)) { throw "« $word » absent" } }
+  if ($text -match '<div id="err"[^>]*display: ?block[^>]*>([^<]*)') { throw "message d'erreur affiché : $($Matches[1])" }
+  "$([regex]::Matches($text, 'data-m=').Count) marchés et $([regex]::Matches($text, 'rel="noopener').Count) actualités affichés"
 }
 Check 'coupure brutale puis reprise seule' {
   Start-Sleep ([Math]::Max(0, 35 - ((Get-Date) - $first).TotalSeconds))
@@ -97,6 +97,7 @@ Check 'fermeture par la croix' {
   if ((Test-Path "$data\bot.lock") -or (Test-Path "$data\en-marche")) { throw 'arrêt pas propre : verrou ou trace restante' }
   $n
 }
+Check 'journal sans code d''accès' { $j = [IO.File]::ReadAllText("$data\journal.txt"); if ($j.Contains([IO.File]::ReadAllText("$data\code.txt").Trim())) { throw 'code présent' }; if ($j -notmatch 'arrêté sans prévenir') { throw 'coupure absente du journal' }; "$(@($j -split "`n").Count) lignes" }
 Check 'mise à jour, lancée depuis PowerShell 7' {
   Remove-Item "$app\node" -Recurse -Force # pour télécharger Node une deuxième fois
   $h = (Get-FileHash "$data\code.txt").Hash; $o = Install

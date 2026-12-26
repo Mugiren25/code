@@ -193,7 +193,7 @@ export class TradingBot {
       s.lessons.unshift(...s.models.filter((m) => only.includes(m.group) && (m.changed || m.note)).map((m) => ({ at: this.d.now(), method: methodOf(m.method).name, group: m.group, text: [m.lesson, m.note].filter(Boolean).join(" "), status: m.status })));
       s.lessons.length = Math.min(s.lessons.length, 200);
       const n = (x: string) => s.models.filter((m) => m.status === x).length;
-      const text = `Apprentissage terminé : ${n("validée")} validées, ${n("à l'essai")} à l'essai, ${n("en pause")} en pause`;
+      const text = `Apprentissage terminé : ${n("validée")} validée${n("validée") > 1 ? "s" : ""}, ${n("à l'essai")} à l'essai, ${n("en pause")} en pause`;
       this.say("cerveau", text); this.save(); this.d.notify(`🧠 ${text}`);
     } finally { this.learning = null; }
   }

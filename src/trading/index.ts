@@ -1,5 +1,5 @@
 /** Démarre le bot de trading en démo : argent fictif, vrais prix. */
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { sleep } from "../http.ts";
 import { Store } from "../store.ts";
@@ -10,13 +10,23 @@ import { fetchNews } from "./news.ts";
 import { accessCode, markRunning, serveTrading } from "./web.ts";
 
 const DIR = join("data", "trading");
-const log = (t: string) => console.log(`${new Date().toISOString()} ${t}`);
+/** Chaque message reste aussi sur le disque, pour comprendre une panne après coup : 2 fichiers de 2 Mo au plus. */
+const JOURNAL = join(DIR, "journal.txt");
+const log = (t: string) => {
+  const line = `${new Date().toISOString()} ${t}`;
+  console.log(line);
+  try {
+    if (existsSync(JOURNAL) && statSync(JOURNAL).size > 2_000_000) renameSync(JOURNAL, join(DIR, "journal-ancien.txt"));
+    appendFileSync(JOURNAL, `${line}\n`);
+  } catch { /* disque plein ou fichier ouvert ailleurs : la fenêtre suffit */ }
+};
 
 async function main() {
   if (existsSync(".env")) process.loadEnvFile(".env");
   const unlock = new Store(DIR).lock(), run = markRunning(join(DIR, "en-marche"));
   process.on("exit", (code) => { unlock(); if (code === 0) run.clean(); });
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, () => process.exit(0));
+  process.on("uncaughtExceptionMonitor", (e) => log(`Plantage : ${e.stack ?? e}`));
   // Envoi seulement : les commandes Telegram restent au bot memecoin. Les variables d'environnement passent avant le fichier.
   const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: chatId } = process.env;
   const phone = token && chatId ? new Phone(join(DIR, "aucun.json"), { token, chatId }, log) : new Phone(process.env.TRADING_PHONE || "telegram.json", undefined, log);

@@ -9,7 +9,7 @@ import { allow, LIMITS, newAccount, roll, trips, weekOf, type Sized } from "../s
 import { cut, judge, measure, runPortfolio, runStarts, startDays, until } from "../src/trading/backtest.ts";
 import { despike, group, HOUR, marketOf, MARKETS, merge, parseChart, parseQuotes, type Candle, type Chart } from "../src/trading/data.ts";
 import { backtest, learnAll, LEARN_EVERY, learnOne, score, variants, type Model } from "../src/trading/learn.ts";
-import { parseNews } from "../src/trading/news.ts";
+import { parseNews, pickNews, type News } from "../src/trading/news.ts";
 import { METHODS, methodOf, signalAt, type Params } from "../src/trading/methods.ts";
 import { closeNow, diagnose, exposure, openTrade, step, type Signal } from "../src/trading/trade.ts";
 import { accessCode, markRunning, serveTrading } from "../src/trading/web.ts";
@@ -384,8 +384,14 @@ test("prix en direct : la bougie en cours s'affiche, mais ne sert jamais à déc
 
 test("actualités : seuls les vrais liens https sont gardés", () => {
   const n = (link: string) => ({ title: "T", publisher: "P", link, providerPublishTime: 5 });
-  assert.deepEqual(parseNews({ news: [n("https://a.fr/x"), n("javascript:alert(1)"), n("http://a.fr"), { title: 3 }] }), [{ title: "T", source: "P", link: "https://a.fr/x", at: 5000 }]);
-  assert.deepEqual(parseNews({}), []);
+  assert.deepEqual(parseNews({ news: [n("https://a.fr/x"), n("javascript:alert(1)"), n("http://a.fr"), { title: 3 }] }, "fr"), [{ title: "T", source: "P", link: "https://a.fr/x", at: 5000, lang: "fr" }]);
+  assert.deepEqual(parseNews({}, "fr"), []);
+});
+test("actualités : récentes, sur le bon marché, sans doublon, le français d'abord", () => {
+  const D = 24 * HOUR, n = (title: string, days: number, lang: "fr" | "en" = "fr", link = title): News => ({ title, source: "", link, at: T0 - days * D, lang });
+  const list = [n("Gold jumps", 0, "en"), n("L’or progresse", 3), n("Bitcoin chute", 1), n("Buy or sell this stock", 0, "en"), n("Les lingots s'arrachent", 2), n("L’or progresse", 3, "fr", "autre lien"), n("L’or en 2025", 40)];
+  assert.deepEqual(pickNews(list, "or", T0).map((x) => x.title), ["Les lingots s'arrachent", "L’or progresse", "Gold jumps"]);
+  for (const m of MARKETS) assert.deepEqual(pickNews([], m.id, T0), []); // chaque marché a son sujet
 });
 
 test("jamais de blocage silencieux : sans trade ouvert, le bot peut trader ou se déclare arrêté", () => {
