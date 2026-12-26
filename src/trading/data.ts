@@ -28,20 +28,22 @@ export const MARKETS: Market[] = [
 export const marketOf = (id: string) => MARKETS.find((m) => m.id === id)!;
 
 export const HOUR = 3_600_000;
+/** Au-delà, un prix ou une bougie n'est plus assez récent pour décider. */
+export const FRESH_MS = 25 * 60_000;
 export const INTERVALS = { "1m": 60_000, "5m": 300_000, "1h": HOUR } as const;
 export type Interval = keyof typeof INTERVALS;
 /** `current` = bougie pas encore terminée : pour l'affichage seulement, jamais pour décider. */
 export interface Chart { candles: Candle[]; price: number; at: number; current?: Candle | null }
 
-/** Nettoie la réponse : heures alignées, trous retirés, bougie encore en cours retirée. */
-export function parseChart(raw: unknown, size: number): Chart {
+/** Nettoie la réponse : heures alignées, trous retirés, bougie encore en cours retirée. `shift` décale les heures avant de les aligner. */
+export function parseChart(raw: unknown, size: number, shift = 0): Chart {
   const r = (raw as any)?.chart?.result?.[0], q = r?.indicators?.quote?.[0], price = r?.meta?.regularMarketPrice, at = r?.meta?.regularMarketTime * 1000;
   if (!(price > 0) || !(at > 0)) throw new Error("Yahoo : prix absent");
   const by = new Map<number, Candle>();
   (r.timestamp ?? []).forEach((s: number, i: number) => {
     const o = q?.open?.[i], h = q?.high?.[i], l = q?.low?.[i], c = q?.close?.[i];
     if (!(o > 0 && h > 0 && l > 0 && c > 0)) return;
-    const t = Math.floor((s * 1000) / size) * size, v = q.volume?.[i] || 0, had = by.get(t);
+    const t = Math.floor((s * 1000 + shift) / size) * size, v = q.volume?.[i] || 0, had = by.get(t);
     by.set(t, had
       ? { t, o: had.o, h: Math.max(had.h, h, o, c), l: Math.min(had.l, l, o, c), c, v: had.v + v }
       : { t, o, h: Math.max(h, o, c), l: Math.min(l, o, c), c, v });

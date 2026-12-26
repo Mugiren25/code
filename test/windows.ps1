@@ -45,11 +45,11 @@ public static class Fenetre {
 '@
 function Close-Window { $n = [Fenetre]::Fermer('Bot de trading (demo)'); if (-not $n) { throw 'fenêtre introuvable' }; "$n fenêtre(s) fermée(s)" }
 function Get-Bot { Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq "$app\node\node.exe" } }
-function Get-State {
+function Get-State([string]$path = 'state') {
   $code = [IO.File]::ReadAllText("$data\code.txt").Trim()
   $page = Invoke-WebRequest "$url/ouvrir/$code" -SessionVariable s -TimeoutSec 10
   if ($page.Content -notmatch 'Bot de trading') { throw 'page inattendue' }
-  Invoke-RestMethod "$url/state" -WebSession $s -TimeoutSec 10
+  Invoke-RestMethod "$url/$path" -WebSession $s -TimeoutSec 60
 }
 function Start-Bot { As-Explorer { Start-Process $lnk }; Wait-For 60 { (Invoke-WebRequest $url -SkipHttpErrorCheck -TimeoutSec 5).StatusCode -eq 401 } | Out-Null }
 
@@ -78,13 +78,20 @@ Check 'réinstaller pendant que le bot tourne est refusé' { $o = Install; if ($
 Check 'deuxième lancement refusé' { $id = (Get-Bot).ProcessId; As-Explorer { Start-Process $lnk }; Start-Sleep 12; $now = @(Get-Bot).ProcessId; if ("$now" -ne "$id") { throw "$id puis $now" }; (Get-State).ready }
 Check 'page dans Edge' {
   $code = [IO.File]::ReadAllText("$data\code.txt").Trim(); $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; $dom = "$env:RUNNER_TEMP\page.html"
-  Start-Process $edge "--headless=new --disable-gpu --user-data-dir=`"$env:RUNNER_TEMP\edge`" --virtual-time-budget=8000 --dump-dom $url/ouvrir/$code" -Wait -RedirectStandardOutput $dom
+  Start-Process $edge "--headless=new --disable-gpu --user-data-dir=`"$env:RUNNER_TEMP\edge`" --virtual-time-budget=8000 --dump-dom $url/ouvrir/$code#rapide" -Wait -RedirectStandardOutput $dom
   $text = [IO.File]::ReadAllText($dom)
   foreach ($word in 'Compte fictif', '10 marchés sur 10 prêts', 'Bitcoin', 'Suivre la tendance') { if (-not $text.Contains($word)) { throw "« $word » absent" } }
   if ($text -match '<div id="err"[^>]*display: ?block[^>]*>([^<]*)') { throw "message d'erreur affiché : $($Matches[1])" }
   $marches = [regex]::Matches($text, '<button data-m="\w+"').Count; $actus = [regex]::Matches($text, '<a href="https:').Count
   if ($marches -ne 10 -or -not $actus) { throw "$marches marchés et $actus actualités" }
   "$marches marchés et $actus actualités affichés"
+}
+Check 'compte lent' { $l = Get-State 'lent/state'; if ($l.problem -or $l.start -ne 10000 -or $l.markets.Count -ne 10) { throw "$($l.problem) $($l.start) $($l.markets.Count)" }; if (-not (Test-Path "$data\lent.json")) { throw 'pas enregistré' }; "$(@($l.markets | Where-Object { $_.line }).Count) lignes d'achat sur 10, compte $($l.equity)" }
+Check 'écrans du terminal' {
+  foreach ($v in 'terminal', 't/gains', 't/correlations') { Get-State $v | Out-Null }
+  # Sources des autres : une panne chez elles n'est pas une panne du bot, elle est seulement notée.
+  $down = foreach ($v in 't/titres', 't/globe', 't/annonces', 't/chiffres', 't/taux', 't/courbe', 't/cot', 't/surface?coin=BTC', 't/ordres?market=btc', 't/repartition?market=or', 't/saisons?market=or', 't/pays?code=FR') { try { Get-State $v | Out-Null } catch { "$v : $($_.ErrorDetails.Message)" } }
+  if ($down) { "injoignable : $($down -join ', ')" } else { '12 sources sur 12' }
 }
 Check 'coupure brutale puis reprise seule' {
   Start-Sleep ([Math]::Max(0, 35 - ((Get-Date) - $first).TotalSeconds))

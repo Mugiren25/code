@@ -436,6 +436,18 @@ test("la minute perdue au changement de journée est relue", async () => {
   assert.ok(asked.includes("5d")); assert.equal(bot.state.open.length, 0); assert.equal(bot.state.closed[0]!.why, "stop");
 });
 
+test("bougies d'une minute absentes alors que le prix avance : les heures terminées font jouer le stop", async () => {
+  const w = world([{ method: "cassure" }]), { c, i } = withSignal(), get = w.deps.fetch; let mute = false;
+  w.deps.fetch = async (m, interval, range) => interval !== "1h" && mute ? { candles: [], price: c[i]!.c, at: w.now } : get(m, interval, range);
+  w.charts.set("or", c); w.set(c[i]!.t + 30 * 60_000);
+  const bot = w.ready(new TradingBot(w.deps));
+  await bot.start(); w.set(c[i]!.t + HOUR + 60_000); await bot.tick(); mute = true;
+  const t = bot.state.open[0]!, next = (k: number, hit: boolean): Candle => ({ t: c[i]!.t + k * HOUR, o: t.entry, h: hit ? Math.max(t.entry, t.stop) : t.entry, l: hit ? Math.min(t.entry, t.stop) : t.entry, c: t.entry, v: 1 });
+  w.charts.set("or", [...c.slice(0, i + 1), next(1, false), next(2, true), next(3, false)]);
+  for (let k = 2; k <= 4; k++) for (const min of [1, 3]) { w.set(c[i]!.t + k * HOUR + min * 60_000); await bot.tick(); }
+  assert.equal(bot.state.open.filter((x) => x.id === t.id).length, 0); const done = bot.state.closed.find((x) => x.id === t.id)!; assert.deepEqual([done.why, done.closedAt], ["stop", c[i]!.t + 3 * HOUR]);
+});
+
 test("un arrêt brutal est reconnu au démarrage suivant, un arrêt normal non", () => {
   const path = join(mkdtempSync(join(tmpdir(), "marche-")), "en-marche");
   assert.equal(markRunning(path).crashed, false);

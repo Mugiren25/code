@@ -32,8 +32,8 @@ export function trips(a: Account, equity: number): Trip[] {
   return out;
 }
 
-/** Somme à risquer sur ce trade, ou la raison du refus. `open` = trades avec argent déjà ouverts. */
-export function allow(a: Account, equity: number, open: Sized[], t: Trade, m: Market, weight: number): { risk: number } | { why: string } {
+/** Somme à risquer sur ce trade, ou la raison du refus. `open` = trades avec argent déjà ouverts, `of` = marché d'un trade, avec le levier de ce compte. */
+export function allow(a: Account, equity: number, open: Sized[], t: Trade, m: Market, weight: number, of: (id: string) => Market = marketOf): { risk: number } | { why: string } {
   if (![a.balance, equity, a.peak, a.day.start, a.week.start, weight, t.entry, t.stop, ...t.legs.flatMap((l) => [l.price, l.target, l.risk])].every((x) => Number.isFinite(x) && x > 0) || weight > 1) return { why: "ordre invalide" };
   if (t.dir * (t.entry - t.stop) <= 0 || t.legs.some((l) => t.dir * (l.target - t.entry) <= 0)) return { why: "stop ou objectif du mauvais côté" };
   if (a.stopped) return { why: "arrêt complet : le compte a trop baissé" };
@@ -50,7 +50,7 @@ export function allow(a: Account, equity: number, open: Sized[], t: Trade, m: Ma
   if (room < wanted / 4) return { why: "une perte ferait dépasser une limite de perte" };
   const first = t.legs[0]!;
   if (Math.abs(first.target - t.entry) < LIMITS.minTargetVsCost * (first.risk - Math.abs(t.entry - t.stop))) return { why: "les frais mangent trop du gain visé" };
-  const used = open.reduce((s, x) => s + (x.riskEur * exposure(x)) / marketOf(x.market).leverage, 0);
+  const used = open.reduce((s, x) => s + (x.riskEur * exposure(x)) / of(x.market).leverage, 0);
   const risk = Math.min(wanted, free, room, ((equity * LIMITS.marginPct) / 100 - used) / (exposure(t) / m.leverage));
   return risk < wanted / 4 ? { why: "pas assez de marge disponible" } : { risk };
 }
