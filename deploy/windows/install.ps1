@@ -46,7 +46,7 @@ try {
   }
   New-Item -ItemType Directory -Force $app, "$app/data" | Out-Null
   if ($Trading) {
-    if (-not (Test-Path -LiteralPath $zip)) { throw "Le dossier extrait est incomplet : il manque bot.zip.`nSupprime ce dossier, refais « Extraire tout » sur Bot-de-trading.zip, puis relance." }
+    if (-not (Test-Path -LiteralPath $zip)) { throw "Le dossier extrait est incomplet : il manque bot.zip.`nSupprime ce dossier, refais « Extraire tout » sur le zip, puis relance." }
     try { $only = [IO.File]::Open("$app/installation.lock", 'OpenOrCreate', 'ReadWrite', 'None') } catch { throw 'Une installation est déjà en cours dans une autre fenêtre. Laisse-la finir.' }
   }
 
