@@ -82,7 +82,9 @@ Check 'page dans Edge' {
   $text = [IO.File]::ReadAllText($dom)
   foreach ($word in 'Compte fictif', '10 marchés sur 10 prêts', 'Bitcoin', 'Suivre la tendance') { if (-not $text.Contains($word)) { throw "« $word » absent" } }
   if ($text -match '<div id="err"[^>]*display: ?block[^>]*>([^<]*)') { throw "message d'erreur affiché : $($Matches[1])" }
-  "$([regex]::Matches($text, 'data-m=').Count) marchés et $([regex]::Matches($text, 'rel="noopener').Count) actualités affichés"
+  $marches = [regex]::Matches($text, '<button data-m="\w+"').Count; $actus = [regex]::Matches($text, '<a href="https:').Count
+  if ($marches -ne 10 -or -not $actus) { throw "$marches marchés et $actus actualités" }
+  "$marches marchés et $actus actualités affichés"
 }
 Check 'coupure brutale puis reprise seule' {
   Start-Sleep ([Math]::Max(0, 35 - ((Get-Date) - $first).TotalSeconds))
