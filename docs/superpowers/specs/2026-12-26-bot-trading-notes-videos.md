@@ -1,7 +1,7 @@
 # Bot de trading multi-marchés : notes sur les vidéos
 
 Quatre vidéos TikTok envoyées comme inspiration le 26/12/2026. Notes prises sur des images extraites, sans le son.
-Ce sont des idées à tester, pas des preuves : aucune vidéo ne montre un historique suffisant. Rien n'est encore construit.
+Ce sont des idées à tester, pas des preuves : aucune vidéo ne montre un historique suffisant. Le bot construit ensuite est décrit dans `2026-12-26-bot-trading-design.md`.
 
 ## 1. @tradewithalgo_robot : retournement sur GBP/USD (bougies de 15 min)
 - Vu : chute brutale, remontée rapide, 3 ventes échelonnées (1.27750, 1.27790, 1.27820), 3 objectifs (1.27540, 1.27360, 1.27220), puis rachats échelonnés en bas.
@@ -27,10 +27,10 @@ Ce sont des idées à tester, pas des preuves : aucune vidéo ne montre un histo
 - À laisser : carte des ordres en attente (le forex n'a pas de carnet central).
 - Attention : « 10 billion % sure » est de la publicité.
 
-## Proposition en cours (à valider)
-- Marchés : or, argent, pétrole, bitcoin, ethereum, solana, EUR/USD, GBP/USD, USD/JPY, et Nasdaq en option.
+## Ce qui a été retenu
+- Marchés : or, argent, pétrole, bitcoin, ethereum, solana, EUR/USD, GBP/USD, USD/JPY, et Nasdaq.
 - Méthodes : tendance, cassure, retour à la moyenne, élan, retournement après un mouvement violent.
 - Risque : 1 % du compte au maximum par trade, stop loss à chaque trade, arrêt de la journée à -3 %.
 - Amélioration : comparaison chaque semaine, changement adopté seulement s'il marche aussi sur des prix jamais vus.
 - Démo uniquement, aucun code pour l'argent réel. Bot séparé du bot memecoin.
-- Encore à choisir : compte démo Capital.com ou simulation interne.
+- Compte : simulation interne. Capital.com sera branché plus tard.
