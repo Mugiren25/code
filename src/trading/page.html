@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bot de trading (démo)</title>
+<style>
+:root{--bg:#070a08;--card:#0d120e;--line:#1f2a21;--ink:#e9f2ea;--mut:#93a396;--acc:#8df04a;--up:#3ddc84;--down:#ff6b6b;--warn:#f2c14e;--deep:#0a0e0b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+main{max-width:1320px;margin:auto;padding:18px;display:grid;gap:14px;grid-template-columns:repeat(12,minmax(0,1fr))}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}h1{font-size:21px;margin:0}h2{font-size:15px;margin:0 0 10px}
+.badge{border:1px solid var(--acc);color:var(--acc);border-radius:99px;padding:2px 11px;font-size:13px}.badge.w{border-color:var(--warn);color:var(--warn)}
+.sp{flex:1}button{font:inherit;color:var(--ink);background:var(--card);border:1px solid #35463a;border-radius:8px;padding:7px 13px;cursor:pointer}button:hover{border-color:var(--acc)}button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}button:disabled{opacity:.5;cursor:default}button.danger:hover{border-color:var(--down)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}.full{grid-column:1/-1}.w8{grid-column:span 8}.w6{grid-column:span 6}.w4{grid-column:span 4}
+.kpis{grid-column:1/-1;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.kpi small,.mut{color:var(--mut)}.kpi b{display:block;font-size:25px;font-weight:600}.kpi small{font-size:13px}
+.pos{color:var(--up)}.neg{color:var(--down)}
+.roles{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}.role{position:relative;background:var(--card);border:1px solid var(--line);border-top:3px solid #35463a;border-radius:10px;padding:10px 12px;min-height:104px}.role.on{border-top-color:var(--acc)}.role.bad{border-top-color:var(--down)}.role b{display:block;text-transform:capitalize}.role p{margin:5px 0 0;font-size:13px;color:var(--mut);overflow-wrap:anywhere}.role time{position:absolute;right:11px;top:11px;font-size:12px;color:var(--mut)}
+.mk{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px}.mk button{flex:none;text-align:left;padding:6px 11px;font-size:13px;background:var(--deep)}.mk button[aria-pressed=true]{border-color:var(--acc)}.mk span{display:block;color:var(--mut);font-size:12px}
+#cv{display:block;width:100%;height:360px;background:var(--deep);border-radius:8px}.wrap{position:relative}#tip{position:absolute;pointer-events:none;background:#141c16;border:1px solid #35463a;border-radius:8px;padding:6px 9px;font-size:12px;display:none;white-space:pre;z-index:2}
+.bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:8px}.bar h2{margin:0}
+.scroll{overflow:auto;max-height:350px}table{width:100%;border-collapse:collapse;font-size:13.5px}th{color:var(--mut);font-weight:500;text-align:left;position:sticky;top:0;background:var(--card)}td,th{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}td button{padding:2px 9px;font-size:12.5px}
+.item{border-bottom:1px solid var(--line);padding:8px 0}.item:last-child{border:0}.item p{margin:2px 0 0;font-size:13px;color:var(--mut)}.row{display:flex;justify-content:space-between;gap:10px}
+.st{white-space:nowrap;font-size:13px}.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;font-size:12px}.cal div{border-radius:6px;background:var(--deep);min-height:46px;padding:4px 5px;color:var(--mut);overflow:hidden}.cal div.h{min-height:0;background:none;text-align:center}.cal div.g{background:#123d27;color:var(--ink)}.cal div.r{background:#4a1d20;color:var(--ink)}.cal b{display:block;font-size:11.5px;font-weight:600;white-space:nowrap}
+.hb{display:grid;grid-template-columns:160px 1fr 34px;gap:8px;align-items:center;font-size:13px;margin:6px 0}.hb i{display:block;height:12px;border-radius:0 4px 4px 0;background:#6f9e4a}
+#err{grid-column:1/-1;display:none;border:1px solid var(--down);border-radius:10px;padding:10px 14px}
+@media(max-width:960px){.w8,.w6,.w4{grid-column:1/-1}.roles{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:12px}}
+@media(max-width:480px){.roles{grid-template-columns:1fr}.role{min-height:0}}
+</style></head><body><main>
+<header><h1>Bot de trading</h1><span class="badge">DÉMO : argent fictif, vrais prix</span><span id="state"></span><span class="sp"></span><button id="learn">Réapprendre</button><button id="pause">Pause</button><button id="close" class="danger">Tout fermer</button></header>
+<div id="err" role="alert"></div>
+<section class="kpis" id="kpis" aria-label="Résumé"></section>
+<section class="roles" id="roles" aria-label="Les 5 rôles du bot"></section>
+<section class="card w8"><div class="mk" id="mk"></div><div class="bar"><h2 id="ct">Graphique</h2><span class="sp"></span><button id="play" hidden>Rejouer</button><button id="back" hidden>Retour au direct</button></div><div class="wrap"><canvas id="cv" role="img" aria-label="Graphique des prix"></canvas><div id="tip"></div></div><p class="mut" id="cl" style="margin:8px 0 0;font-size:13px"></p></section>
+<section class="card w4"><h2>Trades ouverts</h2><div id="open" class="scroll" style="max-height:470px"></div></section>
+<section class="card full"><h2>Ce que valent les méthodes</h2><p class="mut" style="margin:-4px 0 10px;font-size:13px">Résultat moyen par trade, en % de la somme risquée, sur des prix que le bot n'a pas utilisés pour se régler. Un bon passé ne garantit rien.</p><div class="scroll" style="max-height:none"><table id="models"></table></div></section>
+<section class="card w4"><div class="bar"><h2 id="cm"></h2><span class="sp"></span><button id="pm" aria-label="Mois précédent">‹</button><button id="nm" aria-label="Mois suivant">›</button></div><div class="cal" id="cal"></div></section>
+<section class="card w4"><h2>Mes erreurs</h2><div id="mist"></div></section>
+<section class="card w4"><h2>Ce que j'ai changé</h2><div id="less" class="scroll"></div></section>
+<section class="card w8"><h2>Trades terminés</h2><div class="scroll"><table id="closed"></table></div></section>
+<section class="card w4"><h2 id="rt">Trades refusés</h2><div id="ref" class="scroll"></div></section>
+<section class="card full"><h2>Journal</h2><div class="scroll" style="max-height:260px"><table id="log"></table></div></section>
+</main><script>
+const $=(i)=>document.getElementById(i),esc=(s)=>String(s??"").replace(/[&<>"']/g,(c)=>`&#${c.charCodeAt(0)};`),two=(n)=>String(n).padStart(2,"0");
+const num=(x,d=2)=>Number(x).toLocaleString("fr-FR",{minimumFractionDigits:d,maximumFractionDigits:d}),eur=(x,s=true)=>(s&&x>0?"+":"")+num(x)+" €",cls=(x)=>x>0.004?"pos":x<-0.004?"neg":"";
+const when=(t)=>{const d=new Date(t);return `${two(d.getDate())}/${two(d.getMonth()+1)} ${two(d.getHours())}:${two(d.getMinutes())}`},hm=(t)=>when(t).slice(6);
+const ROLES=["scanner","analyste","cerveau","risque","exécution"],ABOUT={scanner:"Lit les prix",analyste:"Reconnaît le type de marché",cerveau:"Choisit la méthode et apprend",risque:"Accepte ou refuse","exécution":"Ouvre et ferme les trades"},ICON={"validée":"✔","à l'essai":"◐","en pause":"⏸"};
+let S=null,sel="or",data=null,replay=null,shown=null,month=new Date(),timer=null;month.setDate(1);
+async function post(a){try{const r=await fetch("/"+a,{method:"POST",headers:{"x-bot":"1"}});if(!r.ok)throw new Error(await r.text())}catch(e){fail(e.message)}load()}
+function fail(t){$("err").style.display=t?"block":"none";$("err").textContent=t||""}
+async function load(){try{S=await(await fetch("/state")).json();fail("");draw()}catch{fail("Le bot ne répond pas. Vérifie que sa fenêtre est ouverte.")}}
+async function candles(){try{const r=await fetch("/candles?market="+sel+(replay?"&trade="+encodeURIComponent(replay.id):""));data=await r.json();chart()}catch{}}
+function html(id,h){if($(id).dataset.h!==h){$(id).innerHTML=h;$(id).dataset.h=h}}
+function draw(){
+  $("pause").textContent=S.paused?"Reprendre":"Pause";$("learn").disabled=S.learning!==null;
+  html("state",S.learning!==null?`<span class="badge w">J'apprends : ${esc(S.learning)}</span>`:S.halted?`<span class="badge w">Arrêt pour aujourd'hui : −${S.limits.dayLossPct} %</span>`:S.paused?`<span class="badge w">En pause</span>`:"");
+  const act=S.models.filter(m=>m.weight>0).length,val=S.models.filter(m=>m.status==="validée").length;
+  const k=(l,v,s,c="")=>`<div class="card kpi"><small>${l}</small><b class="${c}">${v}</b><small>${s}</small></div>`;
+  html("kpis",k("Compte fictif",eur(S.equity,false),`${eur(S.equity-S.start)} depuis le début`)+k("Aujourd'hui",eur(S.today),`arrêt à −${S.limits.dayLossPct} %`,cls(S.today))+k("Risqué en ce moment",eur(S.openRisk,false),`maximum ${S.limits.openRiskPct} % du compte`)+k("Trades gagnants",S.closedCount?`${S.won} sur ${S.closedCount}`:"aucun trade",`${S.dryCount} à blanc terminés`)+k("Réglages avec mise",`${act} sur ${S.models.length}`,`${val} validés, ${act-val} à l'essai`));
+  html("roles",ROLES.map(r=>{const e=S.events.find(x=>x.role===r),on=e&&S.now-e.at<120000;return `<div class="role ${on?(e.bad?"bad":"on"):""}"><b>${r}</b>${e?`<time>${hm(e.at)}</time>`:""}<p>${esc(e?e.text:ABOUT[r])}</p></div>`}).join(""));
+  html("mk",S.markets.map(m=>`<button data-m="${m.id}" aria-pressed="${m.id===sel&&!replay}">${esc(m.name)} <b>${m.price===null?"…":num(m.price,m.digits)}</b><span>${m.problem?"prix indisponible":m.regime?`${m.open?"":"fermé, "}${m.regime}`:"chargement"}</span></button>`).join(""));
+  html("open",S.open.length?[...S.open].sort((a,b)=>b.riskEur-a.riskEur).map(t=>`<div class="item"><div class="row"><b>${t.dir>0?"▲ Achat":"▼ Vente"} ${esc(t.name)}</b><b class="${cls(t.riskEur?t.pnl:t.nowR)}">${t.riskEur?eur(t.pnl):"à blanc, "+pct(t.nowR)}</b></div><p>${esc(t.reason)}</p><p>Entrée ${num(t.entry,t.digits)}, stop ${num(t.stop,t.digits)}, objectif ${t.legs.map(l=>num(l.target,t.digits)).join(" / ")}</p><p>${t.riskEur?`Risque ${eur(t.riskEur,false)}, ouvert`:"Entraînement sans argent, ouvert"} le ${when(t.openedAt)} <button data-t="${esc(t.id)}" style="padding:1px 8px;font-size:12px">Voir</button></p></div>`).join(""):`<p class="mut">Aucun trade ouvert. Le bot regarde chaque bougie d'une heure et n'entre que si une méthode donne un signal.</p>`);
+  models();cal();
+  const mi=Object.entries(S.mistakes).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...mi.map(x=>x[1]));
+  html("mist",mi.length?mi.map(([n,c])=>`<div class="hb"><span>${esc(n)}</span><i style="width:${100*c/mx}%"></i><span>${c}</span></div>`).join("")+`<p class="mut" style="font-size:13px">Trades en démo et à blanc.</p>`:`<p class="mut">Rien à analyser pour l'instant. Chaque perte est étudiée un jour après sa fermeture.</p>`);
+  html("less",S.lessons.length?S.lessons.map(l=>`<div class="item"><div class="row"><b>${esc(l.method)}, ${esc(l.group)}</b><span class="st">${ICON[l.status]??""} ${esc(l.status)}</span></div><p>${when(l.at)} : ${esc(l.text)}</p></div>`).join(""):`<p class="mut">Le premier apprentissage est en cours.</p>`);
+  html("closed",`<tr><th>Fermé</th><th>Marché</th><th>Méthode</th><th>Sortie</th><th>Leçon</th><th class="n">Résultat</th><th></th></tr>`+(S.closed.map(t=>`<tr><td>${when(t.closedAt)}</td><td>${t.dir>0?"▲":"▼"} ${esc(t.name)}</td><td>${esc(t.methodName)}</td><td>${esc(t.why)}</td><td>${t.r>=0?"":t.reviewed?esc(t.mistake??"-"):"à étudier"}</td><td class="n ${cls(t.r)}">${t.riskEur?eur(t.pnl):"à blanc, "+pct(t.r)}</td><td><button data-t="${esc(t.id)}">Revoir</button></td></tr>`).join("")||`<tr><td colspan="7" class="mut">Aucun trade terminé.</td></tr>`));
+  html("ref",S.refusals.map(r=>`<div class="item"><b>${r.dir>0?"▲":"▼"} ${esc(name(r.market))}</b><p>${when(r.at)} : ${esc(r.why)}</p></div>`).join("")||`<p class="mut">Aucun refus.</p>`);
+  html("log",S.events.map(e=>`<tr><td class="mut" style="white-space:nowrap">${when(e.at)}</td><td style="text-transform:capitalize">${e.role}</td><td class="${e.bad?"neg":""}">${esc(e.text)}</td></tr>`).join(""));
+}
+const pct=(r)=>(r>0?"+":"")+num(100*r,0)+" %",name=(id)=>S.markets.find(m=>m.id===id)?.name??id;
+function models(){
+  const G=[...new Set(S.markets.map(m=>m.group))];
+  html("models",`<tr><th>Méthode</th>${G.map(g=>`<th style="text-transform:capitalize">${g}</th>`).join("")}</tr>`+S.methods.map(m=>`<tr><td style="min-width:210px"><b>${esc(m.name)}</b><br><span class="mut">${esc(m.about)}</span></td>${G.map(g=>{const x=S.models.find(o=>o.method===m.id&&o.group===g);if(!x)return `<td class="mut">pas encore testée</td>`;const p=x.params;return `<td style="min-width:150px"><span class="st"><b>${ICON[x.status]} ${esc(x.status)}</b></span><br><span class="${cls(x.test.avg)}">${pct(x.test.avg)}</span> <span class="mut">sur ${x.test.n} trades</span><br><span class="mut" style="font-size:12.5px">${x.weight?`mise ${num(x.weight*S.limits.riskPct)} % du compte`:"à blanc"}${p.skip.length?`, évite : ${p.skip.join(", ")}`:""}</span></td>`}).join("")}</tr>`).join(""));
+}
+function cal(){
+  const y=month.getFullYear(),m=month.getMonth(),off=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate();
+  $("cm").textContent=month.toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
+  let h=["L","M","M","J","V","S","D"].map(d=>`<div class="h">${d}</div>`).join("")+`<div style="background:none"></div>`.repeat(off);
+  for(let d=1;d<=n;d++){const x=S.days[`${y}-${two(m+1)}-${two(d)}`];h+=`<div class="${x?(x.pnl>=0?"g":"r"):""}" ${x?`title="${x.n} trade(s) : ${eur(x.pnl)}"`:""}>${d}${x?`<b>${x.pnl>0?"+":""}${num(x.pnl,0)} €</b>`:""}</div>`}
+  html("cal",h);
+}
+function chart(hover){
+  const cv=$("cv"),w=cv.clientWidth,h=cv.clientHeight,r=devicePixelRatio||1;if(cv.width!==Math.round(w*r)){cv.width=Math.round(w*r)}if(cv.height!==Math.round(h*r))cv.height=Math.round(h*r);
+  const g=cv.getContext("2d");g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);if(!data||!S)return;
+  const all=data.candles,c=all.slice(0,shown??all.length),mk=S.markets.find(x=>x.id===sel);g.font="12px system-ui";
+  $("ct").textContent=replay?`${replay.dir>0?"Achat":"Vente"} ${replay.name}, ${replay.methodName}`:`${mk.name}, bougies d'une heure`;$("back").hidden=$("play").hidden=!replay;
+  if(!all.length){g.fillStyle="#93a396";g.fillText("Prix en cours de chargement",20,30);return}
+  const ts=replay?[replay]:S.open.filter(t=>t.market===sel&&t.riskEur>0),lv=ts.flatMap(t=>[t.stop,...t.legs.map(l=>l.target)]);
+  let lo=Math.min(...all.map(x=>x.l),...lv),hi=Math.max(...all.map(x=>x.h),...lv);const pad=(hi-lo)*.05||1;lo-=pad;hi+=pad;
+  const R=78,B=22,X=(i)=>6+(i+.5)*(w-R-6)/all.length,Y=(p)=>8+(hi-p)/(hi-lo)*(h-B-8),bw=Math.max(1,(w-R-6)/all.length*.64);
+  g.textBaseline="middle";g.lineWidth=1;
+  for(let i=0;i<=4;i++){const p=lo+(hi-lo)*(i+.5)/5,y=Y(p);g.strokeStyle="#18211a";g.beginPath();g.moveTo(0,y);g.lineTo(w-R,y);g.stroke();g.fillStyle="#93a396";g.fillText(num(p,mk.digits),w-R+8,y)}
+  for(let i=1;i<5;i++){const k=Math.floor(all.length*i/5);g.fillText(when(all[k].t).slice(0,w<600?5:11),X(k)-28,h-9)}
+  if(data.zone){const a=Y(data.zone.to),b=Y(data.zone.from);g.fillStyle="rgba(141,240,74,.13)";g.fillRect(0,a,w-R,Math.max(2,b-a))}
+  c.forEach((b,i)=>{const u=b.c>=b.o,x=X(i);g.strokeStyle=g.fillStyle=u?"#3ddc84":"#ff6b6b";g.beginPath();g.moveTo(x,Y(b.h));g.lineTo(x,Y(b.l));g.stroke();const y=Y(Math.max(b.o,b.c)),z=Math.max(1,Math.abs(Y(b.o)-Y(b.c)));if(u&&bw>4){g.fillStyle="#0a0e0b";g.fillRect(x-bw/2,y,bw,z);g.strokeRect(x-bw/2,y,bw,z)}else g.fillRect(x-bw/2,y,bw,z)});
+  const line=(p,col,t,dash)=>{const y=Y(p);g.strokeStyle=col;g.setLineDash(dash);g.beginPath();g.moveTo(0,y);g.lineTo(w-R,y);g.stroke();g.setLineDash([]);const m=g.measureText(t).width;g.fillStyle="#0a0e0b";g.fillRect(4,y-8,m+8,16);g.fillStyle="#e9f2ea";g.fillText(t,8,y)};
+  for(const t of ts){line(t.stop,"#ff6b6b","Stop",[5,4]);line(t.entry,"#e9f2ea","Entrée",[2,3]);t.legs.forEach((l,i)=>line(l.target,"#3ddc84",t.legs.length>1?`Objectif ${i+1}`:"Objectif",[5,4]));
+    const at=(q)=>{for(let i=c.length-1;i>=0;i--)if(c[i].t<=q)return i;return -1},dot=(q,p,s)=>{const i=at(q);if(i<0||q>c[c.length-1].t+3600000)return;g.fillStyle="#fff";g.strokeStyle="#070a08";g.lineWidth=2;g.beginPath();g.arc(X(i),Y(p),5,0,7);g.fill();g.stroke();g.lineWidth=1;g.fillStyle="#e9f2ea";g.fillText(s,X(i)+9,Y(p)-11)};
+    for(const l of t.legs){if(l.filledAt)dot(l.filledAt,l.price,"entrée");if(l.exitAt)dot(l.exitAt-1,l.exit,"sortie")}}
+  if(hover!==undefined&&c[hover]){const b=c[hover],x=X(hover);g.strokeStyle="#5a6b5d";g.beginPath();g.moveTo(x,0);g.lineTo(x,h-B);g.stroke();const t=$("tip"),f=(v)=>num(v,mk.digits);t.style.display="block";t.textContent=`${when(b.t)}\nOuverture ${f(b.o)}\nPlus haut ${f(b.h)}\nPlus bas ${f(b.l)}\nFermeture ${f(b.c)}`;t.style.left=(x>w/2?x-t.offsetWidth-12:x+12)+"px";t.style.top="12px"}else $("tip").style.display="none";
+  $("cl").textContent=(replay&&replay.closedAt?`Sortie : ${replay.why}. ${replay.r<0?"Leçon : "+(replay.reviewed?replay.mistake??"-":"à étudier demain")+". ":""}`:"")+"Bougie vide : le prix a monté. Bougie pleine : il a baissé."+(data.zone?" Bande verte : zone de prix la plus échangée.":"");
+}
+$("cv").onmousemove=(e)=>{if(!data?.candles.length)return;const w=$("cv").clientWidth-84;chart(Math.max(0,Math.min((shown??data.candles.length)-1,Math.floor((e.offsetX-6)/w*data.candles.length))))};$("cv").onmouseleave=()=>chart();
+document.addEventListener("click",(e)=>{const m=e.target.closest("[data-m]"),t=e.target.closest("[data-t]");if(m){sel=m.dataset.m;stop();replay=null;draw();candles()}if(t){const x=[...S.open,...S.closed].find(o=>o.id===t.dataset.t);if(!x)return;stop();replay=x;sel=x.market;draw();candles();$("ct").scrollIntoView({behavior:"smooth",block:"center"})}});
+function stop(){clearInterval(timer);timer=null;shown=null;$("play").textContent="Rejouer"}
+$("play").onclick=()=>{if(timer){stop();chart();return}shown=Math.min(40,data.candles.length);$("play").textContent="Arrêter";timer=setInterval(()=>{shown++;if(shown>=data.candles.length)stop();chart()},110)};
+$("back").onclick=()=>{stop();replay=null;draw();candles()};$("pause").onclick=()=>post(S?.paused?"resume":"pause");$("learn").onclick=()=>post("learn");
+$("close").onclick=()=>{if(confirm("Fermer tous les trades de la démo et mettre le bot en pause ?"))post("closeall")};
+$("pm").onclick=()=>{month.setMonth(month.getMonth()-1);cal()};$("nm").onclick=()=>{month.setMonth(month.getMonth()+1);cal()};addEventListener("resize",()=>chart());
+load().then(candles);setInterval(load,3000);setInterval(()=>{if(!replay)candles()},30000);
+</script></body></html>
