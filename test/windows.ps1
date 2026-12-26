@@ -1,0 +1,86 @@
+# Joue le rôle de l'utilisateur sur un vrai Windows : installe depuis le zip, lance par le raccourci, coupe, relance, met à jour.
+# Lancé par GitHub (.github/workflows/windows.yml), sur une machine jetable. Ne pas lancer sur son propre ordinateur.
+if (-not $env:GITHUB_ACTIONS) { throw 'Ce test ferme et réinstalle le bot : il est réservé aux machines jetables de GitHub.' }
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+$report = [Collections.Generic.List[string]]::new(); $script:bad = 0
+$app = "$env:LOCALAPPDATA\bot-trading"; $data = "$app\data\trading"; $meme = "$env:LOCALAPPDATA\memecoin-bot"; $url = 'http://127.0.0.1:4175'
+$from = "$env:RUNNER_TEMP\Téléchargements (1)\Bot-de-trading"; $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Bot de trading (demo).lnk'
+
+function Check([string]$name, [scriptblock]$test) {
+  $t = Get-Date; $ok = $true
+  try { $x = (& $test | Out-String).Trim() } catch { $ok = $false; $x = $_.Exception.Message; $script:bad++ }
+  $line = "$(if ($ok) { 'ok' } else { '!!' }) $name ($([int]((Get-Date) - $t).TotalSeconds) s) $x"
+  $report.Add($line); Write-Host $line
+}
+function Wait-For([int]$seconds, [scriptblock]$until) {
+  $end = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $end) { try { $r = & $until; if ($r) { return $r } } catch { }; Start-Sleep 1 }
+  throw "rien après $seconds s"
+}
+function Install {
+  Set-Content "$env:RUNNER_TEMP\vide.txt" ''
+  Start-Process cmd.exe "/s /c `"`"$from\INSTALLER-BOT-TRADING.bat`"`"" -NoNewWindow -Wait -RedirectStandardInput "$env:RUNNER_TEMP\vide.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\sortie.txt"
+  [IO.File]::ReadAllText("$env:RUNNER_TEMP\sortie.txt")
+}
+function Get-Bot { Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq "$app\node\node.exe" } }
+function Get-State {
+  $code = [IO.File]::ReadAllText("$data\code.txt").Trim()
+  $page = Invoke-WebRequest "$url/ouvrir/$code" -SessionVariable s -TimeoutSec 10
+  if ($page.Content -notmatch 'Bot de trading') { throw 'page inattendue' }
+  Invoke-RestMethod "$url/state" -WebSession $s -TimeoutSec 10
+}
+function Start-Bot { Start-Process $lnk; Wait-For 60 { (Invoke-WebRequest $url -SkipHttpErrorCheck -TimeoutSec 5).StatusCode -eq 401 } | Out-Null }
+
+New-Item -ItemType Directory -Force "$meme\data", $from | Out-Null
+Set-Content "$meme\config.json" '{"temoin":1}'; Set-Content "$meme\data\state.json" '{"temoin":2}'
+$before = (Get-ChildItem $meme -Recurse -File | Get-FileHash).Hash -join ''
+
+Check 'zip extrait' {
+  git archive --format=zip -o "$env:RUNNER_TEMP\Bot-de-trading.zip" HEAD INSTALLER-BOT-TRADING.bat package.json package-lock.json src deploy/windows
+  Expand-Archive "$env:RUNNER_TEMP\Bot-de-trading.zip" $from
+  "$([int]((Get-Item "$env:RUNNER_TEMP\Bot-de-trading.zip").Length / 1KB)) Ko"
+}
+Check 'installation' { $o = Install; if ($o -notmatch 'Double-clique') { throw $o }; & "$app\node\node.exe" --version }
+Check 'raccourci' {
+  $l = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+  if ($l.TargetPath -ne "$app\run.bat" -or $l.Arguments -ne 'trading' -or $l.WorkingDirectory -ne $app) { throw "$($l.TargetPath) $($l.Arguments) $($l.WorkingDirectory)" }
+}
+Check 'bot memecoin intact' { if (((Get-ChildItem $meme -Recurse -File | Get-FileHash).Hash -join '') -ne $before) { throw 'modifié' } }
+Check 'lancement par le raccourci' { Start-Bot }
+$first = Get-Date
+Check 'prix chargés' { $s = Wait-For 200 { $x = Get-State; if ($x.ready) { $x } }; $script:since = $s.since; "$(@($s.markets | Where-Object { $_.price }).Count) marchés sur 10, $($s.models.Count) réglages, compte $($s.equity)" }
+Check 'fenêtre' { (Get-Process | Where-Object { $_.MainWindowTitle -like '*Bot de trading*' } | ForEach-Object { "$($_.ProcessName) : $($_.MainWindowTitle)" }) -join ', ' }
+Check 'mise en veille bloquée' { $o = powercfg /requests | Out-String; if ($o -notmatch 'powershell') { throw $o } }
+Check 'navigateur ouvert' { (Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Select-Object -First 1).ProcessName }
+Check 'réinstaller pendant que le bot tourne est refusé' { $o = Install; if ($o -notmatch 'tourne encore') { throw $o } }
+Check 'deuxième lancement refusé' { $id = (Get-Bot).ProcessId; Start-Process $lnk; Start-Sleep 12; $now = @(Get-Bot).ProcessId; if ("$now" -ne "$id") { throw "$id puis $now" }; (Get-State).ready }
+Check 'capture de la page' {
+  $code = [IO.File]::ReadAllText("$data\code.txt").Trim(); $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+  Start-Process $edge "--headless=new --disable-gpu --user-data-dir=`"$env:RUNNER_TEMP\edge`" --window-size=1320,2600 --virtual-time-budget=8000 --screenshot=`"$env:RUNNER_TEMP\capture.png`" $url/ouvrir/$code" -Wait
+  "$([int]((Wait-For 20 { Get-Item "$env:RUNNER_TEMP\capture.png" }).Length / 1KB)) Ko"
+}
+Check 'coupure brutale puis reprise seule' {
+  Start-Sleep ([Math]::Max(0, 35 - ((Get-Date) - $first).TotalSeconds))
+  $id = (Get-Bot).ProcessId; Stop-Process -Id $id -Force
+  $n = Wait-For 60 { $p = Get-Bot; if ($p -and $p.ProcessId -ne $id) { $p } }
+  $s = Wait-For 200 { $x = Get-State; if ($x.ready) { $x } }
+  if ($s.since -ne $script:since) { throw 'historique perdu' }
+}
+Check 'fermeture par la croix' {
+  $w = Get-Process | Where-Object { $_.MainWindowTitle -like '*Bot de trading*' }
+  if (-not $w) { throw 'fenêtre introuvable' }
+  $w | ForEach-Object { $_.CloseMainWindow() } | Out-Null
+  Wait-For 30 { -not (Get-Bot) } | Out-Null
+  "verrou restant : $(Test-Path "$data\bot.lock"), trace restante : $(Test-Path "$data\en-marche")"
+}
+Get-Bot | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Check 'mise à jour' {
+  if (Test-Path "$data\bot.lock") { Start-Sleep 61 }
+  $h = (Get-FileHash "$data\code.txt").Hash; $o = Install
+  if ($o -notmatch 'Double-clique') { throw $o }
+  if ((Get-FileHash "$data\code.txt").Hash -ne $h) { throw 'code changé' }
+}
+Check 'relance après mise à jour' { Start-Bot; $s = Wait-For 200 { $x = Get-State; if ($x.ready) { $x } }; if ($s.since -ne $script:since) { throw 'historique perdu' } }
+
+Write-Host "::notice title=Essai sur Windows::$(($report | ForEach-Object { $_ -replace '%', '%25' -replace "`r", '' -replace "`n", ' / ' }) -join '%0A')"
+exit $script:bad

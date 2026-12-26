@@ -278,7 +278,7 @@ export class TradingBot {
     // Seuls les trades à blanc les plus anciens sont oubliés.
     if (s.closed.length > 5000) { const i = s.closed.findIndex((x) => !x.riskEur); s.closed.splice(Math.max(0, i), 1); }
     this.save(); // avant tout message : un arrêt brutal ne doit pas effacer un trade annoncé
-    if (!t.riskEur) return this.say("exécution", `À blanc, ${m.name} fermé (${t.why}) : ${t.r.toFixed(2)} R`, m.id);
+    if (!t.riskEur) return this.say("exécution", `À blanc, ${m.name} fermé (${t.why}) : ${t.r > 0 ? "+" : ""}${(100 * t.r).toFixed(0)} % de la somme risquée`, m.id);
     const text = `${m.name} fermé (${t.why}) : ${eur(pnl)}`;
     this.say("exécution", text, m.id, pnl < 0); this.d.notify(`${pnl >= 0 ? "✅" : "❌"} ${text}`);
   }
