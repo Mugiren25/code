@@ -14,7 +14,9 @@ import { closeNow, diagnose, openR, openTrade, step, type Mistake, type Signal, 
 export const START = 10_000;
 const FRESH_MS = 25 * 60_000, MIN = 60_000, DAY = 24 * HOUR;
 /** Bougies envoyées à la page, et format du backtest gardé sur le disque. */
-const SHOWN = 1500, REPORT_VERSION = 2;
+const SHOWN = 1500, REPORT_VERSION = 3;
+/** Trades terminés gardés sur le disque. */
+const KEPT = 2000;
 
 export type Role = "scanner" | "analyste" | "cerveau" | "risque" | "exécution";
 export interface Event { at: number; role: Role; text: string; market?: string; bad?: boolean }
@@ -202,7 +204,8 @@ export class TradingBot {
     this.busy = true;
     try {
       await this.readQuotes(50_000);
-      for (const m of MARKETS) if (!this.quoted.has(m.id)) await this.watchPrice(m);
+      // Un marché en panne est relu seul même si son prix est arrivé : c'est ce qui lève l'alerte, ou la confirme.
+      for (const m of MARKETS) if (!this.quoted.has(m.id) || this.problems.has(m.id)) await this.watchPrice(m);
       await this.followTrades();
       const found: { t: BotTrade; model: Model; m: Market }[] = [];
       for (const m of MARKETS) found.push(...await this.scan(m));
@@ -276,7 +279,7 @@ export class TradingBot {
     if (!s.open.includes(t)) return; // déjà fermé par le bouton « Tout fermer »
     s.open = s.open.filter((x) => x !== t); s.closed.push(t); s.balance += pnl;
     // Seuls les trades à blanc les plus anciens sont oubliés.
-    if (s.closed.length > 5000) { const i = s.closed.findIndex((x) => !x.riskEur); s.closed.splice(Math.max(0, i), 1); }
+    if (s.closed.length > KEPT) { const i = s.closed.findIndex((x) => !x.riskEur); s.closed.splice(Math.max(0, i), 1); }
     this.save(); // avant tout message : un arrêt brutal ne doit pas effacer un trade annoncé
     if (!t.riskEur) return this.say("exécution", `À blanc, ${m.name} fermé (${t.why}) : ${t.r > 0 ? "+" : ""}${(100 * t.r).toFixed(0)} % de la somme risquée`, m.id);
     const text = `${m.name} fermé (${t.why}) : ${eur(pnl)}`;
@@ -449,6 +452,8 @@ export class TradingBot {
   private regimeOf(id: string): Regime | null { return this.book.get(id)?.regime.at(-1) ?? null; }
   view() {
     const s = this.state, now = this.d.now(), real = s.closed.filter((t) => t.riskEur > 0), mistakes: Record<string, number> = {};
+    // Les essais à blanc sont bien plus nombreux : ils ne doivent pas pousser les vrais trades hors de la page.
+    const last = [...real.slice(-100), ...s.closed.filter((t) => !t.riskEur).slice(-40)].sort((a, b) => b.closedAt! - a.closedAt!);
     for (const t of s.closed) if (t.mistake) mistakes[t.mistake] = (mistakes[t.mistake] ?? 0) + 1;
     const days: Record<string, { pnl: number; n: number }> = {};
     for (const t of real) { const d = days[dayOf(t.closedAt!)] ??= { pnl: 0, n: 0 }; d.pnl += t.r * t.riskEur; d.n++; }
@@ -457,7 +462,7 @@ export class TradingBot {
       now, start: START, balance: s.balance, equity: this.equity(), today: this.equity() - s.day.start, halted: s.day.halted, weekHalted: s.week.halted, week: this.equity() - s.week.start, peak: s.peak, stopped: s.stopped, since: s.since, stops: s.stops, ready: this.ready, lastTick: this.lastTick, testing: this.testing, paused: s.paused, learning: this.learning, learnedAt: s.learnedAt, limits: LIMITS,
       openRisk: this.live(true).reduce((a, t) => a + t.riskEur, 0), closedCount: real.length, won: real.filter((t) => t.r > 0).length, dryCount: s.closed.length - real.length, avgR: score(real.map((t) => t.r)).avg,
       markets: MARKETS.map((m) => ({ id: m.id, name: m.name, group: m.group, digits: m.digits, change: this.change(m.id), price: this.quotes.get(m.id)?.price ?? null, at: this.quotes.get(m.id)?.at ?? null, open: now - (this.quotes.get(m.id)?.at ?? 0) < FRESH_MS + HOUR, regime: this.regimeOf(m.id), problem: this.problems.get(m.id) ?? null })),
-      open: s.open.map(line), closed: s.closed.slice(-80).reverse().map(line), days, mistakes, refusals: s.refusals.slice(0, 30), refusalCount: s.refusals.length, lessons: s.lessons.slice(0, 30), events: this.events.slice(0, 60),
+      open: s.open.map(line), closed: last.map(line), days, mistakes, refusals: s.refusals.slice(0, 30), refusalCount: s.refusals.length, lessons: s.lessons.slice(0, 30), events: this.events.slice(0, 60),
       methods: METHODS.map((m) => ({ id: m.id, name: m.name, about: m.about })), models: s.models,
     };
   }

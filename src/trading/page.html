@@ -149,7 +149,7 @@ function curve(hover){
   const line=(l,col,lw)=>{g.strokeStyle=col;g.lineWidth=lw;g.beginPath();l.forEach((x,i)=>i?g.lineTo(X(x[0]),Y(x[1])):g.moveTo(X(x[0]),Y(x[1])));g.stroke()};
   R.starts.slice(1).forEach(s=>line(s.curve,"#5f7063",1.2));line(c,"#8df04a",2);
   const k=hover??c.length-1;$("tip2").innerHTML=`${new Date(c[k][0]).toLocaleDateString("fr-FR")} : ${eur(c[k][1],false)} <span class="mut">(vert : premier départ, gris : les autres)</span>`;if(hover!==undefined){g.fillStyle="#fff";g.beginPath();g.arc(X(c[k][0]),Y(c[k][1]),4,0,7);g.fill()}
-  cv.onmousemove=(e)=>curve(Math.max(0,Math.min(c.length-1,Math.round((e.offsetX-6)/(w-76)*(c.length-1)))));cv.onmouseleave=()=>curve();
+  cv.onmousemove=(e)=>{const t=R.from+(e.offsetX-6)/(w-76)*(R.to-R.from);let k=c.findIndex(x=>x[0]>=t);if(k<0)k=c.length-1;if(k&&t-c[k-1][0]<c[k][0]-t)k--;curve(k)};cv.onmouseleave=()=>curve();
 }
 const cv=$("cv"),ptr=new Map(),frac=(x)=>Math.max(0,Math.min(1,(x-6)/plotW())),pick=(x)=>{const[a,b]=view();return Math.max(0,Math.min((shown??b-a)-1,Math.floor(frac(x)*(b-a))))};
 const hold=()=>{const x=[...ptr.values()];grab=x.length?{v:view(),x:x[0],d:x.length>1?Math.abs(x[0]-x[1]):0,mid:x.length>1?(x[0]+x[1])/2:0,moved:x.length>1}:null};

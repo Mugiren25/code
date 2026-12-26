@@ -17,6 +17,11 @@ function Wait-For([int]$seconds, [scriptblock]$until) {
   while ((Get-Date) -lt $end) { try { $r = & $until; if ($r) { return $r } } catch { }; Start-Sleep 1 }
   throw "rien après $seconds s"
 }
+# L'explorateur Windows ne transmet pas les modules de PowerShell 7, qui lance ce test : on part du même environnement que lui.
+function As-Explorer([scriptblock]$run) {
+  $mine = $env:PSModulePath; $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+  try { & $run } finally { $env:PSModulePath = $mine }
+}
 function Install {
   Set-Content "$env:RUNNER_TEMP\vide.txt" ''
   Start-Process cmd.exe "/s /c `"`"$from\INSTALLER-BOT-TRADING.bat`"`"" -NoNewWindow -Wait -RedirectStandardInput "$env:RUNNER_TEMP\vide.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\sortie.txt"
@@ -29,7 +34,7 @@ function Get-State {
   if ($page.Content -notmatch 'Bot de trading') { throw 'page inattendue' }
   Invoke-RestMethod "$url/state" -WebSession $s -TimeoutSec 10
 }
-function Start-Bot { Start-Process $lnk; Wait-For 60 { (Invoke-WebRequest $url -SkipHttpErrorCheck -TimeoutSec 5).StatusCode -eq 401 } | Out-Null }
+function Start-Bot { As-Explorer { Start-Process $lnk }; Wait-For 60 { (Invoke-WebRequest $url -SkipHttpErrorCheck -TimeoutSec 5).StatusCode -eq 401 } | Out-Null }
 
 New-Item -ItemType Directory -Force "$meme\data", $from | Out-Null
 Set-Content "$meme\config.json" '{"temoin":1}'; Set-Content "$meme\data\state.json" '{"temoin":2}'
@@ -40,7 +45,7 @@ Check 'zip extrait' {
   Expand-Archive "$env:RUNNER_TEMP\Bot-de-trading.zip" $from
   "$([int]((Get-Item "$env:RUNNER_TEMP\Bot-de-trading.zip").Length / 1KB)) Ko"
 }
-Check 'installation' { $o = Install; if ($o -notmatch 'Double-clique') { throw $o }; & "$app\node\node.exe" --version }
+Check 'installation' { $o = As-Explorer { Install }; if ($o -notmatch 'Double-clique') { throw $o }; & "$app\node\node.exe" --version }
 Check 'raccourci' {
   $l = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
   if ($l.TargetPath -ne "$app\run.bat" -or $l.Arguments -ne 'trading' -or $l.WorkingDirectory -ne $app) { throw "$($l.TargetPath) $($l.Arguments) $($l.WorkingDirectory)" }
@@ -49,11 +54,11 @@ Check 'bot memecoin intact' { if (((Get-ChildItem $meme -Recurse -File | Get-Fil
 Check 'lancement par le raccourci' { Start-Bot }
 $first = Get-Date
 Check 'prix chargés' { $s = Wait-For 200 { $x = Get-State; if ($x.ready) { $x } }; $script:since = $s.since; "$(@($s.markets | Where-Object { $_.price }).Count) marchés sur 10, $($s.models.Count) réglages, compte $($s.equity)" }
-Check 'fenêtre' { (Get-Process | Where-Object { $_.MainWindowTitle -like '*Bot de trading*' } | ForEach-Object { "$($_.ProcessName) : $($_.MainWindowTitle)" }) -join ', ' }
+Check 'fenêtre' { $w = @(Get-Process | Where-Object { $_.MainWindowTitle -like '*Bot de trading*' }); if (-not $w) { throw 'aucune' }; ($w | ForEach-Object { "$($_.ProcessName) : $($_.MainWindowTitle)" }) -join ', ' }
 Check 'mise en veille bloquée' { $o = powercfg /requests | Out-String; if ($o -notmatch 'powershell') { throw $o } }
-Check 'navigateur ouvert' { (Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Select-Object -First 1).ProcessName }
+Check 'navigateur ouvert' { $b = Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $b) { throw 'aucun' }; $b.ProcessName }
 Check 'réinstaller pendant que le bot tourne est refusé' { $o = Install; if ($o -notmatch 'tourne encore') { throw $o } }
-Check 'deuxième lancement refusé' { $id = (Get-Bot).ProcessId; Start-Process $lnk; Start-Sleep 12; $now = @(Get-Bot).ProcessId; if ("$now" -ne "$id") { throw "$id puis $now" }; (Get-State).ready }
+Check 'deuxième lancement refusé' { $id = (Get-Bot).ProcessId; As-Explorer { Start-Process $lnk }; Start-Sleep 12; $now = @(Get-Bot).ProcessId; if ("$now" -ne "$id") { throw "$id puis $now" }; (Get-State).ready }
 Check 'capture de la page' {
   $code = [IO.File]::ReadAllText("$data\code.txt").Trim(); $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
   Start-Process $edge "--headless=new --disable-gpu --user-data-dir=`"$env:RUNNER_TEMP\edge`" --window-size=1320,2600 --virtual-time-budget=8000 --screenshot=`"$env:RUNNER_TEMP\capture.png`" $url/ouvrir/$code" -Wait
@@ -74,8 +79,9 @@ Check 'fermeture par la croix' {
   "verrou restant : $(Test-Path "$data\bot.lock"), trace restante : $(Test-Path "$data\en-marche")"
 }
 Get-Bot | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-Check 'mise à jour' {
+Check 'mise à jour, lancée depuis PowerShell 7' {
   if (Test-Path "$data\bot.lock") { Start-Sleep 61 }
+  Remove-Item "$app\node" -Recurse -Force # pour télécharger Node une deuxième fois
   $h = (Get-FileHash "$data\code.txt").Hash; $o = Install
   if ($o -notmatch 'Double-clique') { throw $o }
   if ((Get-FileHash "$data\code.txt").Hash -ne $h) { throw 'code changé' }

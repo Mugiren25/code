@@ -55,7 +55,10 @@ try {
     $m = [regex]::Match([IO.File]::ReadAllText("$tmp/sums.txt"), "([0-9a-f]{64})\s+(node-v22[\d.]+-win-$arch)\.zip")
     if (-not $m.Success) { throw 'Version de Node introuvable.' }
     Invoke-WebRequest -UseBasicParsing "$base/$($m.Groups[2].Value).zip" -OutFile "$tmp/node.zip"
-    if ((Get-FileHash "$tmp/node.zip" -Algorithm SHA256).Hash -ne $m.Groups[1].Value) { throw 'Téléchargement de Node corrompu. Relance l''installation.' }
+    # Get-FileHash manque quand ce script est lancé depuis PowerShell 7.
+    $file = [IO.File]::OpenRead("$tmp/node.zip")
+    try { $sum = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($file)) -replace '-' } finally { $file.Close() }
+    if ($sum -ne $m.Groups[1].Value) { throw 'Téléchargement de Node corrompu. Relance l''installation.' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory("$tmp/node.zip", "$tmp/x")
     if (Test-Path $nodeDir) { Remove-Item $nodeDir -Recurse -Force }

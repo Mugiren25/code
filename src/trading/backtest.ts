@@ -72,7 +72,7 @@ export async function runPortfolio(book: Book, start: number, progress: (part: n
   for (const x of list) { x.i = until(x.s, begin); const last = x.s.c[x.i - 1]; if (last) price.set(x.m.id, last.c); }
 
   for (let now = begin; now < end; now += HOUR) { // `now` = début de la bougie qu'on va vivre
-    if (now >= relearnAt && stoppedAt === null) {
+    if (now >= relearnAt) {
       // Des bougies d'avant `now` seulement.
       const past: Book = new Map(list.filter((x) => known(x.s, now)).map((x) => [x.m.id, cut(x.s, until(x.s, now))] as const));
       models = await learn(past, models, results, undefined, undefined, { at: now, map: memo }); learnings++; relearnAt = now + LEARN_EVERY;
@@ -104,10 +104,14 @@ export async function runPortfolio(book: Book, start: number, progress: (part: n
       }
     }
     top = Math.max(top, equity); drawdown = Math.max(drawdown, (1 - equity / top) * 100);
+    if (a.stopped) { // le vrai bot attendrait une décision : le compte ne bouge plus
+      for (const t of [Math.ceil(at / DAY) * DAY, end]) if (t > curve.at(-1)![0] && t <= end) curve.push([t, equity]);
+      break;
+    }
     if (at % DAY === 0 || at >= end) curve.push([at, equity]);
     for (const { t, model, m } of found.sort((p, q) => q.model.weight * q.model.test.avg - p.model.weight * p.model.test.avg)) {
       if (!model.weight) { // à blanc, sans argent
-        if (!a.stopped && !open.some((o) => o.market === m.id && o.method === t.method)) open.push(t);
+        if (!open.some((o) => o.market === m.id && o.method === t.method)) open.push(t);
         continue;
       }
       const v = found.some((f) => f.m === m && f.model.weight && f.t.dir !== t.dir) ? { why: "deux méthodes se contredisent" } : allow(a, equity, open.filter((o) => o.riskEur > 0), t, m, model.weight);

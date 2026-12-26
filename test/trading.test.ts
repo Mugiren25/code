@@ -515,3 +515,35 @@ test("le backtest reste affiché après un redémarrage, un ancien format est ig
   const file = join(w.path, "..", "backtest.json"); writeFileSync(file, JSON.stringify({ version: 1, report: {} })); assert.equal(new TradingBot(w.deps).report, null);
   writeFileSync(file, "abîmé"); assert.equal(new TradingBot(w.deps).report, null);
 });
+
+test("une panne passagère d'un graphique ne crie pas au loup, une panne qui dure est signalée", async () => {
+  const w = world([{ method: "cassure" }]), { c, i } = withSignal(); w.charts.set("or", c); w.set(c[i]!.t + 30 * 60_000);
+  w.deps.quotes = async () => new Map([["or", { price: c[i]!.c, at: w.now }]]);
+  const bot = w.ready(new TradingBot(w.deps)), one = w.deps.fetch, or = () => bot.view().markets.find((m) => m.id === "or")!, minutes = async (n: number) => { for (let k = 0; k < n; k++) { w.set(w.now + 60_000); await bot.tick(); } };
+  await bot.start();
+  w.deps.fetch = async () => { throw new Error("en panne"); }; await bot.liveCandles("or", "5m"); assert.equal(or().problem, "en panne");
+  w.deps.fetch = one; await minutes(18);
+  assert.equal(or().problem, null); assert.ok(!w.sent.some((t) => /absents.*\bOr\b/.test(t)));
+  // Le trade ouvert n'est plus suivi : les prix groupés arrivent, mais le stop n'est plus surveillé.
+  w.set(c[i]!.t + HOUR + 60_000); await bot.tick(); assert.ok(bot.state.open[0]!.riskEur > 0);
+  w.deps.fetch = async (m, k, r) => { if (m.id === "or") throw new Error("en panne"); return one(m, k, r); }; await minutes(18);
+  assert.equal(w.sent.filter((t) => /absents.*\bOr\b/.test(t)).length, 1);
+  w.deps.fetch = one; await minutes(2); assert.ok(w.sent.some((t) => /revenus.*\bOr\b/.test(t)));
+});
+
+test("les vrais trades restent visibles même après des centaines d'essais à blanc", () => {
+  const w = world(), bot = w.ready(new TradingBot(w.deps)), { c, i, s } = withSignal();
+  const add = (k: number, riskEur: number) => { const t: BotTrade = { ...openTrade(s, or, c[i]!.c, c[i]!.t + k * HOUR), id: `t${k}`, riskEur }; closeNow(t, or, c[i]!.c, c[i]!.t + (k + 1) * HOUR); bot.state.closed.push(t); };
+  add(0, 100); for (let k = 1; k <= 300; k++) add(k, 0); add(301, 100);
+  const shown = bot.view().closed; assert.deepEqual([shown[0]!.id, shown.at(-1)!.id, shown.length], ["t301", "t0", 42]);
+  assert.ok(shown.every((t, k) => !k || t.closedAt! <= shown[k - 1]!.closedAt!));
+});
+
+test("backtest : après l'arrêt complet, plus rien ne se passe", async () => {
+  const lose: any = async () => [oldModel({ method: "cassure", group: "matières" }), oldModel({ method: "tendance", group: "matières" })], c = walk(8760 + 300 * 24, 5, 3000, 0.006);
+  const r = await runPortfolio(new Map([["or", prepare(c)]]), 10_000, undefined, lose);
+  assert.ok(r.stoppedAt! > r.from && r.stoppedAt! < r.to - 30 * 24 * HOUR, "la série choisie doit finir en arrêt complet");
+  assert.equal(r.refusals["arrêt complet : le compte a trop baissé"], undefined); assert.ok(r.lastTradeAt! <= r.stoppedAt!);
+  assert.deepEqual(r.curve.at(-1), [r.to, r.end]); assert.ok(r.curve.every(([t, v], k) => !k || (t > r.curve[k - 1]![0] && (t <= r.stoppedAt! || v === r.end))));
+  assert.ok(r.end > 8900 && r.end < 10_000 * 1.5, `${r.end}`);
+});
