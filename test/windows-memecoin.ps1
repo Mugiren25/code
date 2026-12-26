@@ -25,7 +25,7 @@ function Wait-For([int]$seconds, [scriptblock]$until) {
 # Lance un .bat comme un double-clic, avec ce que la personne tape, et rend ce que la fenêtre a affiché.
 function Run-Bat([string]$line, [string]$typed = '') {
   [IO.File]::WriteAllText("$tmp\clavier.txt", $typed)
-  $p = Start-Process cmd.exe "/s /c `"$line`"" -NoNewWindow -PassThru -RedirectStandardInput "$tmp\clavier.txt" -RedirectStandardOutput "$tmp\fenetre.txt"
+  $p = Start-Process cmd.exe "/s /c `"$line 2>&1`"" -NoNewWindow -PassThru -RedirectStandardInput "$tmp\clavier.txt" -RedirectStandardOutput "$tmp\fenetre.txt"
   $done = $p.WaitForExit(150000); if (-not $done) { taskkill /T /F /PID $p.Id | Out-Null; Start-Sleep 1 }
   $o = [IO.File]::ReadAllText("$tmp\fenetre.txt"); if (-not $done) { throw "toujours pas fini après 2 min 30 : $o" }
   $o
@@ -139,7 +139,8 @@ Check 'mise à jour depuis l''ancienne disposition, un ancien fichier tenu par u
 }
 Check 'fichier perdu après l''installation : chaque raccourci dit quoi faire' {
   $src = "$app\$(Get-Version)\src"; Remove-Item "$src\store.ts", "$src\market.ts", $journal
-  foreach ($a in 'start', 'start-real', 'report', 'check', 'setup-real') { $o = Run-Action $a; if ($o -notmatch 'Relance INSTALLER-WINDOWS\.bat') { throw "$a : $o" } }
+  foreach ($a in 'start', 'start-real', 'report', 'check', 'setup-real') { $o = Run-Action $a; if ($o -notmatch 'Un fichier du bot manque ou est abîmé\. Relance INSTALLER-WINDOWS\.bat[^\r\n]*') { throw "$a : $o" } }
+  "« $($Matches[0]) »"
   $ran = @([IO.File]::ReadAllLines($journal) | Where-Object { $_ -notlike '*--verifier' }); if ($ran) { throw "lancé quand même : $ran" }
   Remove-Item "$app\start.ps1"; $o = Run-Action 'start'; if ($o -notmatch "Relance l'installation") { throw $o }
 }
