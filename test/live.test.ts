@@ -51,6 +51,7 @@ test("direct : un wallet bombardé est coupé du direct, une seule fois, sans g�
     assert.deepEqual([floods, f.muted("A"), f.muted("B"), f.connected], [["A"], true, false, true]);
     assert.deepEqual(ws.sent.at(-1), { jsonrpc: "2.0", id: 0, method: "logsUnsubscribe", params: [70] });
     assert.equal(got.filter((w) => w === "A").length, 120);
-    f.watch(["A", "B"]); f.start(); ws.onopen(); assert.equal(ws.sent.length, 1, "reste coupé après une reconnexion"); msg({ id: 1, result: 80 }); assert.equal(f.connected, true); f.stop(); ws.onclose();
+    const first = ws; f.watch(["A", "B"]); f.start(); ws.onopen(); assert.equal(ws.sent.length, 1, "reste coupé après une reconnexion"); msg({ id: 1, result: 80 }); assert.equal(f.connected, true); f.stop(); ws.onclose();
+    first.onclose(); // une vraie connexion se ferme seule ; sans ça, sa minuterie garde le test ouvert 90 secondes
   } finally { globalThis.WebSocket = real; }
 });
