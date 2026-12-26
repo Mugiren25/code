@@ -43,7 +43,7 @@ function bubbles(host) {
     const { g, w, h } = sheet(cv); if (!d) return;
     g.font = `10.5px ${MONO}`; g.textBaseline = "middle";
     const lo = Math.min(...d.minutes.map((m) => m.l)), hi = Math.max(...d.minutes.map((m) => m.h)), pad = (hi - lo) * 0.12 || 1, a = lo - pad, b = hi + pad, R = Math.ceil(g.measureText(num(b, digits)).width) + 14, from = d.minutes[0].t, to = d.minutes.at(-1).t + MIN, X = (t) => 8 + ((t - from) / (to - from)) * (w - R - 16), Y = (p) => 6 + ((b - p) / (b - a)) * (h - 28), bw = Math.max(1.5, ((w - R - 16) / d.minutes.length) * 0.5);
-    for (const p of ticks(a, b, 5)) { g.strokeStyle = C.grid; g.beginPath(); g.moveTo(0, Y(p)); g.lineTo(w - R, Y(p)); g.stroke(); g.fillStyle = C.mut; g.fillText(num(p, digits), w - R + 6, Y(p)); }
+    for (const p of ticks(a, b, 5, 10 ** -digits)) { g.strokeStyle = C.grid; g.beginPath(); g.moveTo(0, Y(p)); g.lineTo(w - R, Y(p)); g.stroke(); g.fillStyle = C.mut; g.fillText(num(p, digits), w - R + 6, Y(p)); }
     g.textAlign = "center"; for (let i = 1; i < 5; i++) { const t = from + ((to - from) * i) / 5; g.fillText(hm(t), X(t), h - 9); } g.textAlign = "left";
     for (const m of d.minutes) { const x = X(m.t + MIN / 2), u = m.c >= m.o; g.strokeStyle = g.fillStyle = u ? "#2f8f7c" : "#6d61b0"; g.beginPath(); g.moveTo(x, Y(m.h)); g.lineTo(x, Y(m.l)); g.stroke(); g.fillRect(x - bw / 2, Y(Math.max(m.o, m.c)), bw, Math.max(1, Math.abs(Y(m.o) - Y(m.c)))); }
     const top = d.big[0]?.value ?? 1; seen = [];

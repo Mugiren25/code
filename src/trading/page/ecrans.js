@@ -26,13 +26,13 @@ export const quant = {
     });
     const vol = panel(q("vol"), () => `/t/surface?coin=${coinId}`, (d, el) => {
       const mid = d.strikes.indexOf(100), days = (n) => (n < 60 ? `${n} j` : `${Math.round(n / 30.4)} mois`), i30 = d.days.reduce((a, x, i) => (Math.abs(x - 30) < Math.abs(d.days[a] - 30) ? i : a), 0), skew = d.rows[i30][d.strikes.indexOf(90)] - d.rows[i30][d.strikes.indexOf(110)];
-      vol3.set({ rows: d.rows, xs: d.strikes.map((x) => `${x} %`), ys: d.days.map(days), xTitle: "prix visé (% du prix actuel)", yTitle: "durée", z: (x) => `${num(x, 0)} %`, label: "Volatilité attendue selon le prix visé et la durée", note: (i, j) => `Prix visé : ${num((d.price * d.strikes[j]) / 100, 0)} $ (${d.strikes[j]} %)\nDans ${days(d.days[i])}\nVolatilité : ${num(d.rows[i][j], 1)} % par an` });
+      vol3.set({ rows: d.rows, xs: d.strikes.map((x) => `${x} %`), ys: d.days.map(days), xTitle: "prix visé (% du prix actuel)", yTitle: "durée", label: "Volatilité attendue selon le prix visé et la durée", note: (i, j) => `Prix visé : ${num((d.price * d.strikes[j]) / 100, 0)} $ (${d.strikes[j]} %)\nDans ${days(d.days[i])}\nVolatilité : ${num(d.rows[i][j], 1)} % par an` });
       q("vol-titre").textContent = "options sur Deribit";
       html(el, `<p class="chiffres">Prix ${num(d.price, 0)} $ · au prix actuel : ${d.days.map((n, i) => [n, d.rows[i][mid]]).filter((_, i) => i % Math.ceil(d.days.length / 4) === 0).map(([n, v]) => `${days(n)} <b>${num(v, 1)} %</b>`).join(" · ")} · peur d'une baisse à ${days(d.days[i30])} <b class="${skew > 1 ? "neg" : ""}">${signed(skew, 1)} pt</b></p>`);
     }, vol3.clear);
     const taux = panel(q("taux"), "/t/courbe", (d, el) => {
       const last = d.rows.at(-1), first = d.rows[0];
-      taux3.set({ rows: d.rows.filter((_, i) => i % 2 === 0), xs: d.names, ys: d.at.filter((_, i) => i % 2 === 0).map((t) => day(t, { month: "short", year: "2-digit" })), xTitle: "durée de l'emprunt", yTitle: "date", z: (x) => `${num(x, 2)} %`, label: "Taux américains sur un an", note: (i, j) => `${day(d.at[i * 2])}\nTaux à ${d.names[j]} : ${num(d.rows[i * 2][j])} %` });
+      taux3.set({ rows: d.rows.filter((_, i) => i % 2 === 0), xs: d.names, ys: d.at.filter((_, i) => i % 2 === 0).map((t) => day(t, { month: "short", year: "2-digit" })), xTitle: "durée de l'emprunt", yTitle: "date", label: "Taux américains sur un an", note: (i, j) => `${day(d.at[i * 2])}\nTaux à ${d.names[j]} : ${num(d.rows[i * 2][j])} %` });
       q("taux-titre").textContent = `au ${day(d.at.at(-1))}`;
       html(el, `<p class="chiffres">${d.names.map((n, j) => `${n} <b>${num(last[j])} %</b> <span class="mut">(${signed(last[j] - first[j])} en 1 an)</span>`).join(" · ")}</p>`);
     }, taux3.clear);
@@ -71,7 +71,7 @@ export const seasons = {
     const load = panel(q("an"), () => `/t/saisons?market=${sel}`, (d, el) => {
       const month = new Date().getMonth(), week = (i) => day(Date.UTC(d.year, 0, 1) + i * 7 * DAY, { day: "numeric", month: "long" });
       q("an-titre").textContent = `${d.from} à ${d.to}, et ${d.year}`;
-      html(el, lines({ w: wide(el), h: 270, label: `Année moyenne et ${d.year}`, zero: true, format: (x) => `${num(x, 0)} %`, series: [{ name: "moyenne", color: C.sell, v: d.path }, { name: String(d.year), color: C.amber, v: d.now, wide: 2.4, end: true }], at: MONTHS.map((m, i) => [(Date.UTC(d.year, i, 15) - Date.UTC(d.year, 0, 1)) / (7 * DAY), m]), tip: (i) => `${week(i)}\nAnnée moyenne : ${signed(d.path[i], 1, " %")}${d.now[i] === undefined ? "" : `\n${d.year} : ${signed(d.now[i], 1, " %")}`}` }) + `<div class="lg mut"><span><i style="background:${C.sell}"></i>année moyenne (${d.from} à ${d.to})</span><span><i style="background:${C.amber}"></i>${d.year}</span></div>`);
+      html(el, lines({ w: wide(el), h: 270, label: `Année moyenne et ${d.year}`, zero: true, unit: " %", series: [{ name: "moyenne", color: C.sell, v: d.path }, { name: String(d.year), color: C.amber, v: d.now, wide: 2.4, end: true }], at: MONTHS.map((m, i) => [(Date.UTC(d.year, i, 15) - Date.UTC(d.year, 0, 1)) / (7 * DAY), m]), tip: (i) => `${week(i)}\nAnnée moyenne : ${signed(d.path[i], 1, " %")}${d.now[i] === undefined ? "" : `\n${d.year} : ${signed(d.now[i], 1, " %")}`}` }) + `<div class="lg mut"><span><i style="background:${C.sell}"></i>année moyenne (${d.from} à ${d.to})</span><span><i style="background:${C.amber}"></i>${d.year}</span></div>`);
       const days = d.days.map((x, i) => ({ ...x, i })).filter((x) => x.n > 20);
       html(q("jours"), bars({ w: wide(q("jours")), h: 270, digits: 2, label: "Gain moyen par jour de la semaine", items: days.map((x) => ({ name: WEEK[x.i].slice(0, 3), v: x.avg, tip: `${WEEK[x.i]}\n${signed(x.avg, 2, " %")} en moyenne\nGagnant ${num(x.won, 0)} % du temps, sur ${x.n} journées` })) }));
       q("mois-titre").textContent = "gain moyen, et sous le nom du mois la part d'années gagnantes";
@@ -91,7 +91,7 @@ export const countries = {
   start(root) {
     root.innerHTML = `<div class="tete"><h1>Pays</h1><p class="mut">Chiffres de la Banque mondiale, une fois par an. Le dernier chiffre connu est affiché.</p></div><section class="p full"><div class="pays" data-b="liste"></div></section><div class="tete titre"><span data-b="nom"></span></div><div class="kpis six" data-b="kpis"></div><section class="p full"><h2>En clair</h2><div data-b="texte"></div></section>` + CHARTS.map(([k, t, u]) => `<section class="p w6"><div class="bar"><h2>${t}</h2><small class="mut">${u}</small></div><div data-b="${k}"></div></section>`).join("") + `<section class="p full"><h2>Actualités du pays</h2><div data-b="infos" class="colonnes"></div></section>`;
     const q = finder(root), names = new Intl.DisplayNames("fr", { type: "region" }), name = (c) => (c === "EU" ? "Zone euro" : names.of(c));
-    let sel = store.get("pays", "FR"), F = null, seq = 0;
+    let sel = store.get("pays", "FR"), F = null, seq = 0, listed = "";
     const list = () => html(q("liste"), LANDS.concat(LANDS.includes(sel) ? [] : [sel]).map((c) => `<a href="#pays/${c}" data-k="${c}" aria-current="${c === sel}">${flag(c, 18)} ${esc(name(c))}</a>`).join(""));
     const big = (x) => { const [k, name] = x >= 1e9 ? [1e9, "milliard"] : [1e6, "million"]; return `${num(x / k, x < 10 * k ? 2 : 0)} ${name}${x >= 2 * k ? "s" : ""}`; };
     function draw() {
@@ -103,12 +103,12 @@ export const countries = {
       html(q("texte"), `<p>${tell(f, name(sel)) || "Pas assez de chiffres pour ce pays."}</p>`);
       for (const [k, t] of CHARTS) {
         const el = q(k), l = f[k] ?? [], from = l[0]?.[0], n = l.length ? l.at(-1)[0] - from + 1 : 0, v = Array.from({ length: n }, (_, i) => l.find((x) => x[0] === from + i)?.[1] ?? null);
-        html(el, n < 3 ? `<p class="mut attente">Pas de chiffre pour ce pays.</p>` : lines({ w: wide(el), h: 190, label: `${t}, ${name(sel)}`, zero: k !== "chomage", format: (x) => `${num(x, Math.abs(x) < 10 && x % 1 ? 1 : 0)} %`, series: [{ name: t, color: C.violet, v, end: true }], at: v.map((_, i) => [i, from + i]).filter(([, y]) => y % 5 === 0), tip: (i) => `${from + i} : ${v[i] === null ? "inconnu" : `${num(v[i], 1)} %`}` }));
+        html(el, n < 3 ? `<p class="mut attente">Pas de chiffre pour ce pays.</p>` : lines({ w: wide(el), h: 190, label: `${t}, ${name(sel)}`, zero: k !== "chomage", unit: " %", series: [{ name: t, color: C.violet, v, end: true }], at: v.map((_, i) => [i, from + i]).filter(([, y]) => y % 5 === 0), tip: (i) => `${from + i} : ${v[i] === null ? "inconnu" : `${num(v[i], 1)} %`}` }));
       }
     }
     async function news() {
-      const n = ++seq, code = sel; html(q("infos"), `<p class="mut">Je cherche les titres…</p>`);
-      try { const d = await get(`/t/pays?code=${code}`); if (n === seq) html(q("infos"), d.news?.length ? newsList(d.news.slice(0, 12)) : `<p class="mut">Aucun titre récent trouvé.</p>`); } catch (e) { if (n === seq) html(q("infos"), `<p class="mut">Indisponible pour le moment. Je réessaie tout seul.</p>`); throw e; }
+      const n = ++seq, code = sel; if (listed !== code) html(q("infos"), `<p class="mut">Je cherche les titres…</p>`);
+      try { const d = await get(`/t/pays?code=${code}`); if (n === seq) { listed = code; html(q("infos"), d.news?.length ? newsList(d.news.slice(0, 12)) : `<p class="mut">Aucun titre récent trouvé.</p>`); } } catch (e) { if (n === seq) html(q("infos"), `<p class="mut">Indisponible pour le moment. Je réessaie tout seul.</p>`); throw e; }
     }
     draw();
     return {

@@ -1,6 +1,6 @@
 /** Petits graphiques : barres, courbes, cases colorées et surface en 3D. */
 import { C, esc, MONO, num, sheet, signed } from "./base.js";
-import { ticks } from "./graphe.js";
+import { exact, ticks } from "./graphe.js";
 
 const fixed = (x) => x.toFixed(1);
 const wrap = (w, h, label, body) => `<svg class="trace" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}">${body}</svg>`;
@@ -8,13 +8,15 @@ const wrap = (w, h, label, body) => `<svg class="trace" width="${w}" height="${h
 const under = (x, w, h, s) => (x > w - 22 ? text(w - 2, h - 6, s, "end") : text(x, h - 6, s, "middle"));
 /** Garde seulement les noms qui ont la place de s'écrire. */
 const spaced = (l, X) => { let last = -99; return l.filter(([i, s]) => { const x = X(i); if (x - last < s.length * 6.4 + 12) return false; last = x; return true; }); };
+/** Graduations de l'axe de gauche, et place qu'il faut pour les écrire en entier. */
+const scale = (lo, hi, unit) => { const at = ticks(lo, hi, 4), d = exact(at), names = at.map((x) => num(x, d) + unit); return { at: at.map((x, i) => [x, names[i]]), L: Math.ceil(Math.max(46, 12 + 6.4 * Math.max(0, ...names.map((s) => s.length)))) }; };
 const text = (x, y, s, anchor = "start", more = "") => `<text x="${fixed(x)}" y="${fixed(y)}" text-anchor="${anchor}" ${more}>${esc(s)}</text>`;
 
 /** Barres verticales autour de zéro. `items` = { name, sub, v, tip, dim }. `sub` = deuxième ligne sous le nom. */
 export function bars({ w, h, items, label, unit = " %", digits = 1 }) {
-  const L = 46, T = 10, B = items[0]?.sub ? 40 : 22, v = items.map((x) => x.v ?? 0), max = Math.max(0, ...v), min = Math.min(0, ...v), pad = (max - min) * 0.08 || 1, hi = max && max + pad, lo = min && min - pad, W = w - L - 6, step = W / items.length, bw = Math.min(34, step * 0.66), Y = (x) => T + ((hi - x) / (hi - lo || 1)) * (h - T - B), zero = Y(0);
+  const T = 10, B = items[0]?.sub ? 40 : 22, v = items.map((x) => x.v ?? 0), max = Math.max(0, ...v), min = Math.min(0, ...v), pad = (max - min) * 0.08 || 1, hi = max && max + pad, lo = min && min - pad, { at, L } = scale(lo, hi > lo ? hi : lo + 1, unit), W = w - L - 6, step = W / items.length, bw = Math.min(34, step * 0.66), Y = (x) => T + ((hi - x) / (hi - lo || 1)) * (h - T - B), zero = Y(0);
   const each = Math.ceil(30 / step);
-  return wrap(w, h, label, ticks(lo, hi || 1, 4).map((x) => `<line class="gr" x1="${L}" x2="${w - 6}" y1="${fixed(Y(x))}" y2="${fixed(Y(x))}"/>${text(L - 6, Y(x) + 4, num(x, digits) + unit, "end")}`).join("")
+  return wrap(w, h, label, at.map(([x, s]) => `<line class="gr" x1="${L}" x2="${w - 6}" y1="${fixed(Y(x))}" y2="${fixed(Y(x))}"/>${text(L - 6, Y(x) + 4, s, "end")}`).join("")
     + items.map((x, i) => {
       const cx = L + (i + 0.5) * step, a = cx - bw / 2, b = cx + bw / 2, y = Y(x.v ?? 0), r = Math.min(3, Math.abs(y - zero), bw / 2), s = y < zero ? 1 : -1;
       return (x.v === null || x.v === 0 ? "" : `<path d="M${fixed(a)} ${fixed(zero)}V${fixed(y + s * r)}Q${fixed(a)} ${fixed(y)} ${fixed(a + r)} ${fixed(y)}H${fixed(b - r)}Q${fixed(b)} ${fixed(y)} ${fixed(b)} ${fixed(y + s * r)}V${fixed(zero)}Z" fill="${x.v > 0 ? C.up : C.down}"${x.dim ? ` opacity=".45"` : ""}/>`)
@@ -23,13 +25,13 @@ export function bars({ w, h, items, label, unit = " %", digits = 1 }) {
 }
 
 /** Courbes. `series` = { name, color, v: [nombre ou null], dash, wide }, une valeur par position. `at` = [position, texte] sous l'axe. */
-export function lines({ w, h, series, at, tip, label, format = (x) => num(x, 1), zero = false }) {
-  const n = Math.max(...series.map((s) => s.v.length)), all = series.flatMap((s) => s.v).filter((x) => x !== null && x !== undefined), L = 52, T = 10, B = 22;
+export function lines({ w, h, series, at, tip, label, unit = "", zero = false }) {
+  const n = Math.max(...series.map((s) => s.v.length)), all = series.flatMap((s) => s.v).filter((x) => x !== null && x !== undefined), T = 10, B = 22;
   let lo = Math.min(...all, ...(zero ? [0] : [])), hi = Math.max(...all, ...(zero ? [0] : []));
   const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
-  const W = w - L - 10, X = (i) => L + (n > 1 ? (i / (n - 1)) * W : W / 2), Y = (x) => T + ((hi - x) / (hi - lo)) * (h - T - B), cell = W / Math.max(1, n - 1);
+  const { at: marks, L } = scale(lo, hi, unit), W = w - L - 10, X = (i) => L + (n > 1 ? (i / (n - 1)) * W : W / 2), Y = (x) => T + ((hi - x) / (hi - lo)) * (h - T - B), cell = W / Math.max(1, n - 1);
   const path = (v) => { let up = false; return v.map((x, i) => { if (x === null || x === undefined) { up = false; return ""; } const p = `${up ? "L" : "M"}${fixed(X(i))} ${fixed(Y(x))}`; up = true; return p; }).join(""); };
-  return wrap(w, h, label, ticks(lo, hi, 4).map((x) => `<line class="gr" x1="${L}" x2="${w - 10}" y1="${fixed(Y(x))}" y2="${fixed(Y(x))}"/>${text(L - 6, Y(x) + 4, format(x), "end")}`).join("")
+  return wrap(w, h, label, marks.map(([x, s]) => `<line class="gr" x1="${L}" x2="${w - 10}" y1="${fixed(Y(x))}" y2="${fixed(Y(x))}"/>${text(L - 6, Y(x) + 4, s, "end")}`).join("")
     + (lo < 0 && hi > 0 ? `<line class="ax" x1="${L}" x2="${w - 10}" y1="${fixed(Y(0))}" y2="${fixed(Y(0))}"/>` : "")
     + spaced(at, X).map(([i, s]) => under(X(i), w, h, s)).join("")
     + series.map((s) => `<path class="ln" d="${path(s.v)}" stroke="${s.color}" stroke-width="${s.wide ?? 2}"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/>`).join("")
@@ -39,12 +41,12 @@ export function lines({ w, h, series, at, tip, label, format = (x) => num(x, 1),
 
 /** Répartition des journées, avec la courbe « normale » de même moyenne et de même écart type. */
 export function histogram({ w, h, d, label }) {
-  const L = 40, T = 22, B = 22, W = w - L - 8, n = d.bins.length, normal = (x) => (d.n * d.width * Math.exp(-((x - d.mean) ** 2) / (2 * d.sd ** 2))) / (d.sd * Math.sqrt(2 * Math.PI)), top = Math.max(...d.bins, normal(d.mean)) * 1.06, X = (x) => L + ((x - d.from) / (d.width * n)) * W, Y = (v) => T + (1 - v / top) * (h - T - B), bw = W / n, seen = Math.max(d.from, Math.min(d.from + d.width * n, d.last)), left = X(seen) + 200 > w;
+  const L = 40, T = 22, B = 22, W = w - L - 8, n = d.bins.length, normal = (x) => (d.n * d.width * Math.exp(-((x - d.mean) ** 2) / (2 * d.sd ** 2))) / (d.sd * Math.sqrt(2 * Math.PI)), top = Math.max(...d.bins, normal(d.mean)) * 1.06, X = (x) => L + ((x - d.from) / (d.width * n)) * W, Y = (v) => T + (1 - v / top) * (h - T - B), bw = W / n, seen = Math.max(d.from, Math.min(d.from + d.width * n, d.last)), name = `dernière journée ${signed(d.last, 2, " %")}`, marks = ticks(d.from, d.from + d.width * n, 6);
   return wrap(w, h, label, ticks(0, top, 4).map((v) => `<line class="gr" x1="${L}" x2="${w - 8}" y1="${fixed(Y(v))}" y2="${fixed(Y(v))}"/>${text(L - 6, Y(v) + 4, num(v, 0), "end")}`).join("")
     + d.bins.map((v, i) => { const x = d.from + i * d.width, a = `${num(x, 1)} à ${num(x + d.width, 1)} %`; return `<rect x="${fixed(X(x) + 0.5)}" y="${fixed(Y(v))}" width="${fixed(Math.max(1, bw - 1))}" height="${fixed(Y(0) - Y(v))}" fill="${C.blue}"/><rect class="touche" x="${fixed(X(x))}" y="${T}" width="${fixed(bw)}" height="${h - T - B}" data-tip="${esc(`${i === 0 ? `moins de ${num(x + d.width, 1)} %` : i === n - 1 ? `plus de ${num(x, 1)} %` : a}\n${v} journée${v > 1 ? "s" : ""}, ${num(normal(x + d.width / 2), 1)} pour une courbe normale`)}"/>`; }).join("")
     + `<path class="ln" d="${Array.from({ length: 121 }, (_, i) => { const x = d.from + (d.width * n * i) / 120; return `${i ? "L" : "M"}${fixed(X(x))} ${fixed(Y(normal(x)))}`; }).join("")}" stroke="#f3f1ff" stroke-width="1.8" pointer-events="none"/>`
-    + `<line x1="${fixed(X(seen))}" x2="${fixed(X(seen))}" y1="${T - 6}" y2="${h - B}" stroke="${C.warn}" stroke-dasharray="3 3" pointer-events="none"/>${text(X(seen) + (left ? -6 : 6), T - 8, `dernière journée ${signed(d.last, 2, " %")}`, left ? "end" : "start", `style="fill:${C.ink}"`)}`
-    + ticks(d.from, d.from + d.width * n, 6).map((x) => under(X(x), w, h, `${num(x, Math.abs(d.width * n) < 6 ? 1 : 0)} %`)).join("")
+    + `<line x1="${fixed(X(seen))}" x2="${fixed(X(seen))}" y1="${T - 6}" y2="${h - B}" stroke="${C.warn}" stroke-dasharray="3 3" pointer-events="none"/>${text(Math.max(2, Math.min(w - 4 - 6.4 * name.length, X(seen) + 6)), T - 8, name, "start", `style="fill:${C.ink}"`)}`
+    + marks.map((x) => under(X(x), w, h, `${num(x, exact(marks))} %`)).join("")
     + `<line class="ax" x1="${L}" x2="${w - 8}" y1="${fixed(Y(0))}" y2="${fixed(Y(0))}"/>`);
 }
 export function spark(v, color = C.violet, w = 92, h = 24) {
@@ -56,7 +58,7 @@ export const tint = (v, max, up = "61,220,132", down = "255,93,108") => (v === n
 
 const RAMP = [[42, 79, 208], [79, 125, 255], [155, 123, 255], [224, 112, 208], [255, 154, 168]];
 const ramp = (t, light) => { const x = Math.max(0, Math.min(0.9999, t)) * (RAMP.length - 1), i = Math.floor(x), f = x - i; return `rgb(${RAMP[i].map((a, k) => Math.round(Math.min(255, (a + (RAMP[i + 1][k] - a) * f) * light))).join()})`; };
-/** Surface en 3D, à tourner à la souris ou au doigt. Contenu : { rows, xs, ys, xTitle, yTitle, z, label, note(i, j) }, une ligne par `ys`. */
+/** Surface en 3D, à tourner à la souris ou au doigt. Contenu : { rows, xs, ys, xTitle, yTitle, label, note(i, j) }, en %, une ligne par `ys`. */
 export function surface(host) {
   host.classList.add("graphe"); host.innerHTML = `<canvas tabindex="0" role="img"></canvas><div class="infobulle" hidden></div>`;
   const cv = host.firstChild, tip = host.lastChild;
@@ -85,7 +87,8 @@ export function surface(host) {
     for (const i of few(d.ys, 5)) put(P(ey, gy(i), 0), P(ey * 0.7, gy(i), 0), d.ys[i]);
     const [ax, ay] = [[-1, -1], [-1, 1], [1, 1], [1, -1]].sort((a, b) => P(...a, 0)[0] - P(...b, 0)[0])[0], foot = P(ax, ay, 0), top = P(ax, ay, 1);
     seg(foot, top, C.axis); g.textAlign = "right"; g.fillStyle = C.mut;
-    for (const v of ticks(lo, hi, 5)) { const p = P(ax, ay, Z(v)); seg(p, [p[0] - 4, p[1]], C.axis); g.fillText(d.z(v), p[0] - 8, p[1]); }
+    const marks = ticks(lo, hi, 5);
+    for (const v of marks) { const p = P(ax, ay, Z(v)); seg(p, [p[0] - 4, p[1]], C.axis); g.fillText(`${num(v, exact(marks))} %`, p[0] - 8, p[1]); }
     g.textAlign = "left"; g.fillText(`${d.xTitle}, ${d.yTitle}`, 8, h - 10);
     seen = d.rows.flatMap((r, i) => r.map((v, j) => ({ i, j, p: P(gx(j), gy(i), Z(v)) })));
     if (near >= 0 && seen[near]) {

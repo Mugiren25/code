@@ -27,12 +27,15 @@ export function gaps(l, size) {
   }
   return out;
 }
-/** Graduations rondes entre deux valeurs. */
-export function ticks(lo, hi, n) {
-  const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= raw) ?? raw, out = [];
-  for (let x = Math.ceil(lo / step) * step; x <= hi; x += step) out.push(x);
+/** Graduations rondes entre deux valeurs. `unit` = pas le plus fin, pour un prix. */
+export function ticks(lo, hi, n, unit = 0) {
+  const raw = Math.max((hi - lo) / n, unit), p = 10 ** Math.floor(Math.log10(raw) + 1e-9), whole = (k) => !unit || Math.abs(k / unit - Math.round(k / unit)) < 1e-6;
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= raw * (1 - 1e-9) && whole(k)) ?? raw, out = [];
+  for (let x = Math.ceil(lo / step - 1e-9) * step + 0; x <= hi + step * 1e-9; x += step) out.push(x);
   return out;
 }
+/** Décimales qu'il faut pour écrire ces graduations sans les arrondir. */
+export const exact = (l) => { let d = 0; while (d < 6 && l.some((x) => Math.abs(x - Number(x.toFixed(d))) > 1e-7)) d++; return d; };
 const shifts = new Map();
 /** Minute de la journée dans une ville, heure d'été comprise. */
 function localMinute(zone, t) {
@@ -97,7 +100,7 @@ export function candleChart(host, opt = {}) {
         if ((!inside || (i && all[i].t - all[i - 1].t > 6 * HOUR)) && start >= 0) { if (i > start) { g.fillStyle = color; g.fillRect(6 + start * step, 0, (i - start) * step, h - B); if ((i - start) * step > 44) { g.fillStyle = C.mut; g.fillText(name, 10 + start * step, SESSIONS.findIndex((s) => s[0] === name) * 13 + 9); } } start = inside ? i : -1; }
       }
     }
-    for (const p of ticks(lo, hi, h < 260 ? 4 : 6)) { const y = Y(p); if (y < 6 || y > h - B - 4) continue; g.strokeStyle = C.grid; g.beginPath(); g.moveTo(0, y); g.lineTo(w - R, y); g.stroke(); if (tag === null || Math.abs(y - tag) > 14) { g.fillStyle = C.mut; g.fillText(f(p), w - R + 8, y); } }
+    for (const p of ticks(lo, hi, h < 260 ? 4 : 6, 10 ** -mk.digits)) { const y = Y(p); if (y < 6 || y > h - B - 4) continue; g.strokeStyle = C.grid; g.beginPath(); g.moveTo(0, y); g.lineTo(w - R, y); g.stroke(); if (tag === null || Math.abs(y - tag) > 14) { g.fillStyle = C.mut; g.fillText(f(p), w - R + 8, y); } }
     const long = last.t - all[0].t, half = size >= DAY ? DAY / 2 : 0, lab = (t) => (long < 1.5 * DAY ? hm(t) : long > 60 * DAY ? day(t + half, { day: "numeric", month: "short", year: "2-digit" }) : when(t + half).slice(0, w < 600 || half ? 5 : 11));
     g.textAlign = "center"; g.fillStyle = C.mut;
     const nl = w < 420 ? 3 : w < 800 ? 4 : 6;
@@ -130,7 +133,7 @@ export function candleChart(host, opt = {}) {
       g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(0, y); g.lineTo(w - R, y); g.stroke(); g.setLineDash([]);
       const m = g.measureText(text).width + 8; let x = 4;
       for (const q of placed.filter((q) => Math.abs(q.y - y) < 15).sort((a, b) => a.x - b.x)) if (x < q.x + q.m && x + m > q.x) x = q.x + q.m + 3;
-      placed.push({ x, y, m }); g.fillStyle = C.deep; g.fillRect(x, y - 7.5, m, 15); g.fillStyle = C.ink; g.fillText(text, x + 4, y);
+      placed.push({ x, y, m, text });
     };
     if (!replay) for (const l of d.levels ?? []) rule(l.p, l.color, l.text, l.dash ?? [3, 4]);
     // Bougie d'un instant, ou −1 si elle n'est pas (encore) à l'écran. Une sortie juste après la dernière bougie reste visible.
@@ -138,6 +141,8 @@ export function candleChart(host, opt = {}) {
     const entry = (q, p, dir) => { const i = at(q); if (i < 0) return; marks++; const x = X(i), y = Y(p) + (dir > 0 ? 13 : -13); g.fillStyle = "#fff"; g.strokeStyle = C.bg; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y - dir * 7); g.lineTo(x - 6, y + dir * 4); g.lineTo(x + 6, y + dir * 4); g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1; };
     const exit = (q, p, win) => { const i = at(q); if (i < 0) return; marks++; g.fillStyle = win ? C.up : C.down; g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.fillRect(X(i) - 4.5, Y(p) - 4.5, 9, 9); g.strokeRect(X(i) - 4.5, Y(p) - 4.5, 9, 9); g.lineWidth = 1; };
     for (const t of open) { const of = t.who ? ` (${t.who})` : ""; rule(t.stop, C.down, `Stop${of}`, [5, 4]); rule(t.entry, C.ink, `Entrée${of}`, [2, 3]); t.legs.forEach((l, i) => rule(l.target, C.up, t.legs.length > 1 ? `Objectif ${i + 1}${of}` : `Objectif${of}`, [5, 4])); }
+    // Les noms après tous les traits, pour qu'aucun trait ne les barre.
+    for (const q of placed) { g.fillStyle = C.deep; g.fillRect(q.x, q.y - 7.5, q.m, 15); g.fillStyle = C.ink; g.fillText(q.text, q.x + 4, q.y); }
     for (const t of replay ? open : on("trades") ? d.trades : []) for (const l of t.legs) { if (l.filledAt) entry(l.filledAt, l.price, t.dir); if (l.exitAt) exit(l.exitAt - 1, l.exit, l.r > 0); }
     if (!replay) for (const x of [...(d.drawings ?? []), ...(draft ? [draft] : [])]) sketch(g, x, w - R);
     g.restore();

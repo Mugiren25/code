@@ -176,7 +176,7 @@ test("page : nombres à la française, vrai signe moins, jamais de « −0 »", 
 });
 
 test("page : prix moyen pondéré, trous et graduations", async () => {
-  const { vwap, gaps, ticks } = await page("graphe"), c = (t: number, o: number, h: number, l: number, cl: number, v = 1): Candle => ({ t, o, h, l, c: cl, v });
+  const { vwap, gaps, ticks, exact } = await page("graphe"), c = (t: number, o: number, h: number, l: number, cl: number, v = 1): Candle => ({ t, o, h, l, c: cl, v });
   const d = Date.UTC(2026, 11, 1, 20), l = [c(d, 10, 12, 8, 10, 1), c(d + HOUR, 10, 14, 10, 12, 3), c(d + 2 * HOUR, 20, 22, 18, 20, 5)];
   assert.deepEqual(vwap(l), [10, 11.5, 20], "remis à zéro à 22 h UTC"); assert.equal(vwap(l.map((x) => ({ ...x, v: 0 }))), null);
   // Vendredi à 100, dimanche à 110 : le trou se referme en partie jusqu'à 104, puis en entier.
@@ -184,6 +184,10 @@ test("page : prix moyen pondéré, trous et graduations", async () => {
   assert.deepEqual(gaps(w, HOUR).map((g: { from: number; to: number }) => [g.from, g.to]), [[100, 104]]);
   assert.equal(gaps([...w, c(52 * HOUR, 105, 105, 99, 100)], HOUR).length, 0); assert.equal(gaps(w.map((x, i) => ({ ...x, t: i * HOUR })), HOUR).length, 0, "sans fermeture, pas de trou");
   assert.deepEqual(ticks(0, 10, 5), [0, 2, 4, 6, 8, 10]); assert.deepEqual(ticks(1, 1, 5), []);
+  // Un axe n'arrondit jamais ses graduations : 2,5 % ne devient pas « 3 % ».
+  assert.deepEqual([ticks(-5, 5, 4), ticks(0, 0.07, 4), ticks(0, 9, 5)].map(exact), [1, 2, 0]);
+  // Sur un prix, pas de pas plus fin que ce que le marché affiche.
+  assert.deepEqual(ticks(100, 101, 4), [100, 100.25, 100.5, 100.75, 101]); assert.deepEqual(ticks(100, 101, 4, 0.1), [100, 100.5, 101]); assert.deepEqual(ticks(100, 100.2, 5, 0.1).map((x: number) => x.toFixed(1)), ["100.0", "100.1", "100.2"]);
 });
 
 test("page : niveaux d'hier, de la semaine dernière et pivots", async () => {
