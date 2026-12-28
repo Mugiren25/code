@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { citedIn } from "../src/trading/countries.ts";
-import { HOUR, type Candle } from "../src/trading/data.ts";
+import { HOUR, MARKETS, type Candle } from "../src/trading/data.ts";
+import { RULES } from "../src/trading/elan.ts";
+import { SLOW_MARKETS } from "../src/trading/slow.ts";
 import { parseCalendar, parseCot, parseDeals, parseFigures, parseRss, parseSurface, type Daily, type Deal } from "../src/trading/sources.ts";
 import { correlation, distribution, gains, seasons, summary } from "../src/trading/stats.ts";
 import { flow, Terminal, type TerminalDeps } from "../src/trading/terminal.ts";
@@ -217,6 +219,19 @@ test("page : ce que chaque bot attend, et « environ 1 sur 4 »", async () => {
   assert.deepEqual(waits({ buy: 110, sell: 99 }, 100).map((x: { dir: number }) => x.dir), [-1, 1], "le plus proche d'abord"); assert.equal(waits({ buy: 98, sell: null }, 100)[0].gap, 0, "déjà au-dessus : il ne reste qu'à finir là");
   assert.deepEqual([waits({ buy: null, sell: null }, 100), waits(lane, null)], [[], []]);
   assert.deepEqual([oneIn(23, 93), oneIn(122, 381), oneIn(0, 12), oneIn(0, 0), oneIn(9, 10)], ["environ 1 sur 4", "environ 1 sur 3", "aucun", "aucun trade", "9 sur 10"]);
+});
+
+test("page : un marché qu'aucun bot ne suit le dit, au lieu de rester sur « chargement »", async () => {
+  const { where, absent } = await page("comptes"), { stand, past } = await page("rapide"), rules = [{ id: "4h", name: "Bot 4 h", markets: ["or"] }, { id: "1h", name: "Bot 1 h", markets: ["or", "eurusd"] }];
+  const S = { rules, lanes: [{ bot: "4h", market: "or", buy: 102, sell: null, trade: null }], open: [] as object[] }, say = (id: string, price: number | null, s = S) => where(stand({ id, price }, s), false);
+  assert.deepEqual([say("or", 100), say("or", 103), say("eurusd", 1), say("gbpusd", 1), say("gbpusd", null)], ["achat à +2,0 %", "achat possible", "chargement", "voir compte lent", "voir compte lent"]);
+  assert.equal(where(stand({ id: "gbpusd", price: 1, problem: "en panne" }, S), false), "prix indisponible");
+  // Marché retiré d'un bot alors qu'un trade y est encore ouvert.
+  assert.equal(say("gbpusd", 1, { ...S, lanes: [{ bot: "4h", market: "gbpusd", buy: 1.4, sell: null, trade: "x" as never }], open: [{ id: "x", dir: 1 }] }), "acheté (4 h)");
+  const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(), lane = (market: string, n: number) => ({ market, exam: n ? { n, r: 12.34 } : null });
+  assert.deepEqual([past(lane("or", 13), rules[0]), past(lane("or", 0), rules[0]), past(lane("gbpusd", 0), rules[0])].map(text), ["+12,3 fois la mise 13 trades en 2 ans", "aucun trade", "marché retiré dernier trade ici"]);
+  assert.deepEqual([absent("4h", "or", rules), absent("4h", "eurusd", rules), absent("1h", "gbpusd", rules), absent("15m", "or", rules)], ["", "Le bot 4 h ne suit pas ce marché. ", "Le bot 1 h ne suit pas ce marché. ", "Les bots travaillent en 4 h et en 1 h. "]);
+  assert.deepEqual(MARKETS.filter((m) => !RULES.some((r) => r.markets.includes(m.id)) && !SLOW_MARKETS.some((x) => x.id === m.id)), [], "un marché sans bot rapide est bien suivi par le compte lent");
 });
 
 test("page : niveaux d'hier, de la semaine dernière et pivots", async () => {

@@ -35,6 +35,11 @@ test("bougie d'élan : grande, fermée dans son quart, et au-delà des 20 bougie
   }
 });
 
+test("marchés : le bot 4 h évite le forex, que l'auteur de la vidéo déconseille, et le bot 1 h garde les 5 marchés du départ", () => {
+  assert.deepEqual([...four.markets].sort(), ["argent", "btc", "eth", "nasdaq", "or", "petrole", "sol", "sp500"]);
+  assert.deepEqual([...one.markets].sort(), ["btc", "eth", "eurusd", "or", "sol"]);
+});
+
 test("la taille se compare au mouvement moyen d'avant la bougie : 2 fois juste suffit", () => {
   const c = hours(calm(N), HOUR), a = prepare(c).atr.at(-1)!, exact = (k: number): Bar => [P, P + k * a, P, P + k * a];
   assert.equal(last(make(one, [exact(2.0001)])), 1); assert.equal(last(make(one, [exact(1.9999)])), 0);

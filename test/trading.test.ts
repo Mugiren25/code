@@ -143,6 +143,17 @@ test("une bougie d'élan rouge ferme l'achat au prix du moment, même si le bot 
   }
 });
 
+test("marché retiré d'un bot : plus aucun achat, mais un trade déjà ouvert garde son stop et sa sortie", async () => {
+  const none = await bought(rising().c, "gbpusd"); assert.deepEqual([none.bot.state.open.length, none.bot.state.refusals.length, none.bot.view().lanes.length], [0, 0, 0], "le bot 4 h ne regarde plus le forex");
+  // Trade ouvert par la version d'avant : on le pose dans le compte, comme s'il venait de son fichier.
+  const { c, at } = turning(), { w, bot } = await bought(c, "gbpusd"), petrol = await bought(c), t: Sized = { ...petrol.t, id: "avant", market: "gbpusd" };
+  bot.state.open.push(t); const lane = () => bot.view().lanes.find((x) => x.market === "gbpusd");
+  assert.deepEqual([lane()?.bot, lane()?.trade], ["4h", "avant"], "la page le montre encore");
+  await w.until(bot, at - 30 * MIN); assert.equal(bot.state.open.length, 1);
+  await w.until(bot, at + 2 * MIN); assert.deepEqual([bot.state.open.length, bot.state.closed[0]!.why], [0, "bougie inverse"]); assert.equal(lane(), undefined, "fini : il n'est plus suivi");
+  const seen = await bot.candles("gbpusd", "avant"); assert.ok(seen.bot && seen.bot.sign.includes(1) && seen.bot.sign.includes(-1), "on peut le revoir avec ses bougies d'élan");
+});
+
 test("bot 1 h : vend dans une tendance à la baisse, puis se retourne quand tout change de sens", async () => {
   const k = maker(3000); k.calm(CALM, -0.001); k.jump(-2.9); k.calm(6 * 24, 0); k.jump(3.2); const turn = k.end(); k.calm(9, 0);
   const w = world(); w.charts.set("or", k.c); w.set(SIGNAL - 30 * MIN);
@@ -201,7 +212,7 @@ test("pas d'entrée en pause, après la perte du jour, ou si le bot a raté son 
 });
 
 test("jamais plus de 3 % du compte en jeu, et un marché en panne n'arrête pas les autres", async () => {
-  const w = world(); for (const id of ["argent", "petrole", "gbpusd", "nasdaq"]) w.charts.set(id, rising().c); w.set(SIGNAL - 30 * MIN);
+  const w = world(); for (const id of ["argent", "petrole", "sp500", "nasdaq"]) w.charts.set(id, rising().c); w.set(SIGNAL - 30 * MIN);
   const bot = await w.open(); await bot.tick();
   bot.state.open.push({ ...openTrade(sig({ holdHours: 999 }), marketOf("usdjpy"), 1000, w.now), riskEur: 285 }); await w.until(bot, SIGNAL + 2 * MIN);
   const own = bot.state.open.slice(1).map((t) => t.riskEur), all = 285 + own.reduce((a, x) => a + x, 0);
@@ -321,6 +332,9 @@ test("un marché en panne au premier lancement passe l'examen dès son retour", 
   w.charts.set("btc", walk(1900, 6)); w.set(w.now + 11 * 60_000); await bot.tick();
   assert.deepEqual(rows(), ["4h or", "4h btc", "1h or", "1h btc"]); assert.ok(w.sent.some((x) => x.includes("Prix revenus")));
   const second = bot.state.exam!.at; await w.until(bot, w.now + 3 * DAY); assert.equal(bot.state.exam!.at, second); await w.until(bot, w.now + 5 * DAY); assert.ok(bot.state.exam!.at >= second + 7 * DAY, "refait chaque semaine");
+  // Un marché que les règles ont retiré ne doit plus compter dans la note du bot.
+  const third = bot.state.exam!.at; bot.state.exam!.rows.push({ ...bot.state.exam!.rows[0]!, market: "gbpusd" }); await w.until(bot, w.now + HOUR + 2 * MIN);
+  assert.ok(bot.state.exam!.at > third); assert.deepEqual(rows(), ["4h or", "4h btc", "1h or", "1h btc"]);
 });
 
 test("fichier abîmé : la dernière sauvegarde est reprise, en pause", async () => {

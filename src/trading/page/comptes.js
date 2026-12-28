@@ -15,6 +15,10 @@ export const goals = (L, end) => { const n = L.filter((x) => x[0]).length; retur
 /** Résultat d'un trade en nombre de fois la mise : « +3,4 fois la mise ». */
 export const stake = (r) => `${signed(r, 1)} fois la mise`;
 
+/** Où en est un marché, en quelques mots. `held` = le compte y a un trade, `off` = aucun bot de ce compte ne le suit. */
+export const where = (m, slow) => (m.problem ? "prix indisponible" : m.held ? (slow ? "acheté" : m.held) : m.off ? "voir compte lent" : m.gap === null ? "chargement" : m.gap <= 0 ? (slow ? "au-dessus de sa ligne" : m.down ? "vente possible" : "achat possible") : `${m.down ? "vente à −" : "achat à +"}${num(m.gap, m.gap < 1 ? 2 : 1)} %`);
+/** Pourquoi le graphique d'un marché n'a pas les repères d'un bot. */
+export const absent = (frame, id, rules) => { const r = rules.find((x) => x.id === frame); return !r ? "Les bots travaillent en 4 h et en 1 h. " : r.markets.includes(id) ? "" : `Le bot ${r.id === "4h" ? "4 h" : "1 h"} ne suit pas ce marché. `; };
 /** Partie commune : marchés, graphique, trades ouverts et actualités. `slow` = compte lent, sur des journées. */
 export const deskHtml = (slow) => `<section class="p w8"><div class="marches${slow ? "" : " six"}" data-b="mk"></div><div class="bar"><h2 data-b="titre">Graphique</h2><span class="sp"></span><span class="choix" data-b="tf"></span><span class="choix" data-b="zm"><button data-z="1.55" aria-label="Voir plus de temps" title="Voir plus de temps">−</button><button data-z="0.65" aria-label="Voir de plus près" title="Voir de plus près">+</button></span><button data-b="play" hidden>Rejouer</button><button data-b="back" hidden>Retour au direct</button></div><div class="grand" data-b="graphe"></div><p class="mut note" data-b="note"></p><div class="mut lg" data-b="lg"></div></section>
 <section class="p w4 pile"><h2>Trades ouverts</h2><div data-b="open" class="scroll"></div><h2 data-b="nt">Actualités</h2><div data-b="news" class="scroll"></div></section>`;
@@ -25,8 +29,6 @@ export function desk(root, slow) {
   // Le graphique montre ce que regarde le compte : les bougies d'élan du bot 4 h et du bot 1 h, la ligne d'achat du compte lent, des moyennes ailleurs.
   const views = { means: new Set(["zone", "m50", "m200", "trades"]), bot: new Set(["elan", "trades"]), slow: new Set(["trades"]) }, BOTS = { "4h": SIZES["4h"], "1h": SIZES["1h"] };
   let S = null, sel = "or", frame = slow ? "lent" : "4h", data = null, seq = 0, replay = null, shown = null, timer = null, newsOf = null;
-  /** Où en est un marché, en quelques mots. `held` = le compte y a un trade. */
-  const where = (m) => (m.problem ? "prix indisponible" : m.held ? (slow ? "acheté" : m.held) : m.gap === null ? "chargement" : m.gap <= 0 ? (slow ? "au-dessus de sa ligne" : m.down ? "vente possible" : "achat possible") : `${m.down ? "vente à −" : "achat à +"}${num(m.gap, m.gap < 1 ? 2 : 1)} %`);
   const key = () => `${sel} ${frame} ${replay?.id ?? ""}`, market = () => S.markets.find((m) => m.id === sel), size = () => (replay ? (slow ? DAY : BOTS[replay.method] ?? BOTS["1h"]) : SIZES[frame]);
   function paint() {
     if (!S) return;
@@ -40,8 +42,8 @@ export function desk(root, slow) {
   function legend(m, view) {
     const { holes, marks, live, bursts, zones } = chart.seen(), k = (color, t, thin) => `<span><i class="${thin ? "" : "q"}" style="background:${color}"></i>${t}</span>`, bot = view === "bot" && data.bot;
     q("back").hidden = live && !replay;
-    const missing = !slow && !replay && !data.bot && (frame === "1h" ? "Le bot 1 h ne suit pas ce marché. " : frame === "4h" ? "" : "Les bots travaillent en 4 h et en 1 h. ");
-    q("note").textContent = replay ? (replay.closedAt ? `Sortie : ${replay.why}, ${eur(replay.pnl)}, soit ${stake(replay.r)}.` : "Trade encore ouvert.") : (live ? (data.live ? `En direct, prix de ${hm(m.at)}. ` : m.at ? `Marché fermé, dernier prix le ${when(m.at)}. ` : "") : "Tu regardes le passé. ") + (missing || "") + "Glisse le graphique pour remonter le temps, − et + pour changer le zoom.";
+    const missing = slow || replay || data.bot ? "" : absent(frame, sel, S.rules);
+    q("note").textContent = replay ? (replay.closedAt ? `Sortie : ${replay.why}, ${eur(replay.pnl)}, soit ${stake(replay.r)}.` : "Trade encore ouvert.") : (live ? (data.live ? `En direct, prix de ${hm(m.at)}. ` : m.at ? `Marché fermé, dernier prix le ${when(m.at)}. ` : "") : "Tu regardes le passé. ") + missing + "Glisse le graphique pour remonter le temps, − et + pour changer le zoom.";
     html(q("lg"), k(C.up, "le prix a monté") + k(C.down, "il a baissé") + (view === "slow" ? k(C.warn, "ligne d'achat : plus haut des 48 journées d'avant", true) : view === "means" ? k(C.blue, "moyenne des 50 dernières bougies", true) + k(C.amber, "des 200 dernières", true) : "")
       + (bot ? (bursts ? k("#fff", "bougie d'élan, avec un halo si toutes les conditions sont là") : "") + k(C.gold, "niveau à dépasser : 20 bougies d'avant", true) + k(C.amber, bot.both ? "tendance : 50 dernières journées" : "tendance : 200 dernières bougies", true) : "")
       + (zones ? k("rgba(255,93,108,.5)", "perte possible, jusqu'au stop") + k("rgba(61,220,132,.45)", "gain au mieux") : "") + (data.zone && view === "means" && live ? k("rgba(124,92,255,.5)", "zone la plus échangée") : "") + (marks ? "<span>▲▼ entrée du bot, ■ sortie</span>" : "") + (holes ? "<span>┊ marché fermé ou prix manquants</span>" : ""));
@@ -63,7 +65,7 @@ export function desk(root, slow) {
   function draw() {
     if (!S) return;
     q("nt").textContent = `Actualités : ${market().name}`;
-    html(q("mk"), S.markets.map((m) => `<button data-m="${m.id}" data-k="m${m.id}" aria-pressed="${m.id === sel && !replay}"><span class="nom">${coin(m.id)}${esc(m.name)}</span><span><b>${m.price === null ? "…" : num(m.price, m.digits)}</b>${!m.open && m.price !== null ? ` <i class="mut">fermé</i>` : m.change === null ? "" : ` <i class="${cls(m.change)}" title="Variation sur 24 heures">${m.change > 0 ? "▲" : "▼"} ${num(Math.abs(m.change))} %</i>`}</span><span class="mut">${where(m)}</span></button>`).join(""));
+    html(q("mk"), S.markets.map((m) => `<button data-m="${m.id}" data-k="m${m.id}" aria-pressed="${m.id === sel && !replay}"><span class="nom">${coin(m.id)}${esc(m.name)}</span><span><b>${m.price === null ? "…" : num(m.price, m.digits)}</b>${!m.open && m.price !== null ? ` <i class="mut">fermé</i>` : m.change === null ? "" : ` <i class="${cls(m.change)}" title="Variation sur 24 heures">${m.change > 0 ? "▲" : "▼"} ${num(Math.abs(m.change))} %</i>`}</span><span class="mut">${where(m, slow)}</span></button>`).join(""));
     html(q("tf"), replay ? "" : frames.map(([k, l]) => `<button data-f="${k}" data-k="f${k}" aria-pressed="${k === frame}">${l}</button>`).join(""));
     html(q("open"), S.open.length ? [...S.open].sort((a, b) => b.openedAt - a.openedAt).map((t) => `<div class="item"><div class="row"><b>${t.dir > 0 ? "▲ Achat" : "▼ Vente"} ${esc(t.name)}</b><b class="${cls(t.pnl)}">${eur(t.pnl)}</b></div><p>${slow ? "" : `${esc(t.methodName)}. `}${esc(t.reason)}</p><p>Entrée ${num(t.entry, t.digits)}, stop ${num(t.stop, t.digits)}, ${exitOf(t)}</p><p>Risque ${eur(t.riskEur, false)}${t.invested ? `, ${eur(t.invested, false)} investis` : `, ${stake(t.nowR)}`}, ouvert le ${when(t.openedAt)} <button class="petit" data-t="${esc(t.id)}" data-k="t${esc(t.id)}">Voir</button></p></div>`).join("")
       : none(slow ? "Aucun trade ouvert. C'est normal : ce compte peut attendre des semaines." : "Aucun trade ouvert. Les bots attendent une bougie d'élan qui remplit toutes leurs conditions."));

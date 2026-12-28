@@ -202,10 +202,11 @@ export class TradingBot {
     throw new Error("prix aberrant refusé");
   }
 
-  /** L'examen : chaque bot rejoue ses règles sur les 2 dernières années. S'il perd, il n'ouvre plus de trade. Refait chaque semaine, et quand un nouveau marché arrive. */
+  /** L'examen : chaque bot rejoue ses règles sur les 2 dernières années. S'il perd, il n'ouvre plus de trade. Refait chaque semaine, et quand la liste de ses marchés change. */
   examine(force = true) {
     if (!this.book.size) throw new Error("Les prix ne sont pas encore chargés. Réessaie dans une minute.");
-    const s = this.state, had = s.exam, now = this.d.now(), fresh = RULES.some((r) => r.markets.some((id) => this.book.has(id) && !had?.rows.some((x) => x.bot === r.id && x.market === id)));
+    const s = this.state, had = s.exam, now = this.d.now(), left = had?.rows.some((x) => !RULES.some((r) => r.id === x.bot && r.markets.includes(x.market)));
+    const fresh = left || RULES.some((r) => r.markets.some((id) => this.book.has(id) && !had?.rows.some((x) => x.bot === r.id && x.market === id)));
     if (!force && had && !fresh && now - had.at < EXAM_EVERY) return;
     s.exam = exam(this.book, now);
     const text = `Examen : ${s.exam.bots.map((b) => `${nameOf(b.bot)} ${b.ok ? "réussi" : "raté, il n'ouvre plus de trade"} (${times(b.normal.r)} la mise en ${b.normal.n} trades, frais compris)`).join(". ")}`;
@@ -314,10 +315,12 @@ export class TradingBot {
     this.say("exécution", text, m.id, pnl < 0); this.d.notify(`${pnl >= 0 ? "✅" : "❌"} ${text}`);
   }
 
+  /** Un marché retiré d'un bot est encore suivi tant qu'un trade y est ouvert, pour sa sortie. */
+  private follows(r: Rules, m: Market) { return r.markets.includes(m.id) || this.state.open.some((t) => t.market === m.id && t.method === r.id); }
   /** Ce qu'un bot voit sur un marché : ses bougies terminées seulement. Recalculé quand une nouvelle heure arrive. */
   private wave(r: Rules, m: Market): Wave | null {
     const from = this.book.get(m.id), upTo = this.known.get(m.id), key = `${r.id} ${m.id}`, had = this.waves.get(key);
-    if (!from || upTo === undefined || !r.markets.includes(m.id)) return null;
+    if (!from || upTo === undefined) return null;
     if (had?.from === from && had.upTo === upTo) return had.wave;
     const w = wave(r, from, m.group, upTo);
     this.waves.set(key, { from, upTo, wave: w });
@@ -327,13 +330,13 @@ export class TradingBot {
   private decide() {
     const now = this.d.now(), { seen } = this.state, all: Fresh[] = [];
     for (const r of RULES) for (const m of MARKETS) {
-      const w = this.wave(r, m), q = this.quotes.get(m.id), last = w?.c.at(-1), key = `${r.id} ${m.id}`, before = seen[key];
+      const w = this.follows(r, m) ? this.wave(r, m) : null, q = this.quotes.get(m.id), last = w?.c.at(-1), key = `${r.id} ${m.id}`, before = seen[key];
       // Il faut un prix d'après la bougie, et récent : au dernier prix avant une fermeture, personne ne pourrait acheter. Elle sera regardée à la réouverture.
       if (!w || !q || !last || last.t <= (before ?? 0) || q.at < last.t + r.size + MIN || now - q.at > FRESH_MS) continue;
       seen[key] = last.t; all.push({ r, m, w, q, before });
     }
     for (const x of all) this.reverse(x);
-    for (const x of all) this.enter(x);
+    for (const x of all) if (x.r.markets.includes(x.m.id)) this.enter(x);
   }
   /** Une bougie d'élan dans l'autre sens, finie après l'entrée, ferme le trade au prix du moment. Celles qui ont fini pendant un arrêt du bot comptent aussi. */
   private reverse({ r, m, w, q }: Fresh) {
@@ -449,7 +452,7 @@ export class TradingBot {
     if (frame === "15m") return { ...base, candles: group(now, 15 * MIN).slice(-SHOWN) };
     const all = this.hours(id, now);
     if (frame === "lent") { const c = daily(all, m.group); return { ...base, candles: c.slice(-SHOWN), line: lines(c).slice(-SHOWN) }; }
-    const c = frame === "1h" ? all : group(all, frame === "4h" ? 4 * HOUR : DAY), from = Math.max(0, c.length - SHOWN), bot = this.marks(RULES.find((r) => r.id === frame), m, c, from);
+    const c = frame === "1h" ? all : group(all, frame === "4h" ? 4 * HOUR : DAY), from = Math.max(0, c.length - SHOWN), bot = this.marks(RULES.find((r) => r.id === frame && this.follows(r, m)), m, c, from);
     return { ...base, candles: c.slice(from), ...(bot ? { bot } : {}) };
   }
   async news(id: string): Promise<News[]> {
@@ -489,7 +492,7 @@ export class TradingBot {
   private lanes() {
     const now = this.d.now(), { open, exam } = this.state;
     return RULES.flatMap((r) => MARKETS.flatMap((m) => {
-      const w = this.wave(r, m), n = w?.c.length ?? 0;
+      const w = this.follows(r, m) ? this.wave(r, m) : null, n = w?.c.length ?? 0;
       if (!w || n <= ZONE) return [];
       const past = w.c.slice(-ZONE), k = w.sign.findLastIndex((x) => x !== 0), mean = w.trend[n - 1]!, known = Number.isFinite(mean);
       return [{

@@ -5,7 +5,7 @@ import { exposure, type Trade } from "./trade.ts";
 /** Tout est en % du compte. `stopPct` se compte depuis le plus haut du compte. `minTargetVsCost` ne sert qu'aux trades qui ont un objectif. */
 export interface Limits { riskPct: number; openRiskPct: number; dayLossPct: number; weekLossPct: number; stopPct: number; marginPct: number; minTargetVsCost: number }
 export const LIMITS: Limits = { riskPct: 1, openRiskPct: 3, dayLossPct: 3, weekLossPct: 6, stopPct: 10, marginPct: 50, minTargetVsCost: 4 };
-/** Compte rapide : petite mise, car ses bots perdent 3 trades sur 4 et en ont jusqu'à 14 ouverts ensemble. Choisie avec la pire baisse de 2021–2024, voir docs/superpowers/specs/2026-12-28-bot-elan-design.md. */
+/** Compte rapide : petite mise, car ses bots perdent 3 trades sur 4 et en ont jusqu'à 12 ouverts ensemble. Choisie avec la pire baisse de 2021–2024, voir docs/superpowers/specs/2026-12-28-bot-elan-design.md. */
 export const ELAN_LIMITS: Limits = { ...LIMITS, riskPct: 0.1 };
 /** Près d'une limite, la mise peut se réduire jusqu'à ce quart. En dessous, le trade est refusé. */
 const LEAST = 1 / 4;

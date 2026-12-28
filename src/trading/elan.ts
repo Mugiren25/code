@@ -18,9 +18,9 @@ export interface Rules {
 }
 /** Les 5 marchés sur lesquels la vidéo a réglé ses bots, avant de regarder les autres. */
 export const FIVE = ["btc", "eth", "sol", "or", "eurusd"];
-/** Le bot 4 h gagne aussi hors de ces 5 marchés, le bot 1 h non : mesures dans le document cité plus haut. */
+/** Le bot 4 h suit aussi d'autres marchés, sauf le forex, que l'auteur de la vidéo déconseille en 4 h. Le bot 1 h perd hors de ces 5 marchés. Mesures dans le document cité plus haut. */
 export const RULES: Rules[] = [
-  { id: "4h", name: "Bot 4 h", size: 4 * HOUR, stopAtr: 1.5, both: false, markets: MARKETS.map((m) => m.id) },
+  { id: "4h", name: "Bot 4 h", size: 4 * HOUR, stopAtr: 1.5, both: false, markets: MARKETS.filter((m) => m.group !== "forex").map((m) => m.id) },
   { id: "1h", name: "Bot 1 h", size: HOUR, stopAtr: 3, both: true, markets: FIVE },
 ];
 /** Méthodes de l'ancienne version, pour l'historique des trades. */
@@ -28,7 +28,7 @@ const OLD: Record<string, string> = { tendance: "Suivre la tendance", cassure: "
 export const nameOf = (method: string) => RULES.find((r) => r.id === method)?.name ?? OLD[method] ?? method;
 /** Bougie d'élan : au moins 2 ATR de haut en bas, fermée dans le quart du bout, au-delà des 20 bougies d'avant. */
 export const BIG = 2, PART = 0.25, ZONE = 20;
-/** Volume demandé au bot 1 h, comparé à la moyenne des 20 bougies d'avant. La vidéo ne donne pas cette durée : de 10 à 100 bougies, le résultat est le même. */
+/** Volume demandé au bot 1 h, comparé à la moyenne des 20 bougies d'avant, comme dans le script de l'auteur. */
 export const VOLUME = 1.5;
 /** Tendance : 200 bougies pour le bot 4 h, 50 journées terminées pour le bot 1 h. */
 const LONG = 200, DAYS = 50;
