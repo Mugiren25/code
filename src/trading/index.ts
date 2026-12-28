@@ -43,6 +43,7 @@ async function main() {
   while (true) {
     const began = Date.now();
     await bot.tick();
+    void bot.renew();
     await sleep(Math.max(5000, 60_000 - (Date.now() - began)));
   }
 }

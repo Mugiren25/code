@@ -1,150 +1,218 @@
-/** Backtest du bot entier : un seul compte, tous les marchés, les mêmes règles qu'en démo, essais à blanc compris.
- * Chaque semaine, comme en démo, le bot réapprend avec le passé seulement, puis trade la semaine suivante qu'il n'a jamais vue. */
+/** Test sur le passé. `replay` rejoue les règles marché par marché, comme dans la vidéo. `runPortfolio` les rejoue avec un seul compte et les mêmes limites qu'en démo.
+ * Toujours la même prudence : décision à la fin d'une bougie, ordre à l'ouverture suivante, frais compris, et le stop d'abord en cas de doute. */
 import type { Series } from "./analysis.ts";
-import { HOUR, MARKETS, marketOf, type Group } from "./data.ts";
-import { LEARN_EVERY, learnAll, MAX_GAP, score, type Book, type Memo, type Model } from "./learn.ts";
-import { methodOf, signalAt, type MethodId } from "./methods.ts";
-import { allow, newAccount, roll, trips, type Sized } from "./risk.ts";
-import { closeNow, openR, openTrade, step } from "./trade.ts";
+import { DAY, HOUR, MARKETS, marketOf, type Candle, type Market } from "./data.ts";
+import { FIVE, look, nameOf, order, RULES, wave, type BotId, type Rules, type Wave } from "./elan.ts";
+import { allow, careful, ELAN_LIMITS, newAccount, roll, trips, type Limits, type Sized } from "./risk.ts";
+import { closeNow, openR, openTrade, step, type Trade } from "./trade.ts";
 
-export interface Report {
-  from: number; to: number; start: number; end: number; learnings: number;
-  /** Heure et valeur du compte, une fois par jour. */
-  curve: [number, number][];
+export type Book = Map<string, Series>;
+const WEEK = 7 * DAY, sum = (l: number[]) => l.reduce((a, b) => a + b, 0), yearOf = (t: number) => new Date(t).getUTCFullYear();
+
+/** Pour chaque heure, la bougie du bot qui vient de finir quand cette heure s'ouvre, ou −1. */
+function endings(r: Rules, w: Wave, h: Candle[]): Int32Array {
+  const out = new Int32Array(h.length).fill(-1); let i = 0;
+  h.forEach((b, n) => { if (i < w.c.length && w.c[i]!.t + r.size <= b.t) out[n] = i++; });
+  return out;
+}
+/** Vrai si la bougie `i` ouvre un trade. */
+const opens = (r: Rules, w: Wave, i: number) => look(r, w, i)?.missing.length === 0;
+
+/** Tous les trades d'un bot sur un marché, un seul à la fois. `k` multiplie les frais. Le dernier peut être encore ouvert. */
+export function replay(r: Rules, m: Market, s: Series, k = 1): Trade[] {
+  const cost = { ...m, spreadPct: m.spreadPct * k, yearlyPct: m.yearlyPct * k }, w = wave(r, s, m.group, Infinity), ends = endings(r, w, s.c), out: Trade[] = [];
+  let t: Trade | undefined;
+  s.c.forEach((b, n) => {
+    const i = ends[n]!;
+    if (i >= 0) {
+      if (t && w.sign[i] === -t.dir) { closeNow(t, cost, b.o, b.t, "bougie inverse"); t = undefined; }
+      if (!t && opens(r, w, i)) out.push(t = openTrade(order(r, w, i, m.digits), cost, b.o, b.t));
+    }
+    if (t) { step(t, cost, b, HOUR); if (t.closedAt !== undefined) t = undefined; }
+  });
+  return out;
+}
+const ended = (l: Trade[]) => l.filter((t) => t.closedAt !== undefined);
+
+export interface Tally { n: number; won: number; pf: number | null; r: number; avgWin: number; avgLoss: number; streak: number }
+/** Bilan d'une suite de trades, en R. `pf` = gains divisés par pertes, `streak` = plus longue série de pertes. */
+export function tally(rs: number[]): Tally {
+  const win = rs.filter((x) => x > 0), loss = rs.filter((x) => x <= 0); let run = 0, streak = 0;
+  for (const x of rs) { run = x > 0 ? 0 : run + 1; streak = Math.max(streak, run); }
+  return { n: rs.length, won: win.length, pf: sum(loss) < 0 ? sum(win) / -sum(loss) : null, r: sum(rs), avgWin: win.length ? sum(win) / win.length : 0, avgLoss: loss.length ? sum(loss) / loss.length : 0, streak };
+}
+/** Dans l'ordre où les trades se ferment. */
+const summary = (l: Trade[]) => tally([...l].sort((a, b) => a.closedAt! - b.closedAt!).map((t) => t.r));
+
+/** L'examen : chaque semaine, le bot rejoue ses règles sur les 2 dernières années. */
+export const EXAM_EVERY = WEEK;
+const LOOK_BACK = 730 * DAY, ENOUGH = 30;
+export interface Exam { at: number; rows: { bot: BotId; market: string; normal: Tally; twice: Tally }[]; bots: { bot: BotId; normal: Tally; twice: Tally; ok: boolean }[] }
+const recent = (l: Trade[], now: number) => l.filter((t) => t.closedAt !== undefined && t.closedAt <= now && t.closedAt > now - LOOK_BACK);
+/** Un bot est arrêté s'il perd, frais compris, sur au moins 30 trades. */
+const passes = (t: Tally) => !(t.n >= ENOUGH && t.r < 0);
+export function exam(book: Book, now: number): Exam {
+  const rows: Exam["rows"] = [], bots: Exam["bots"] = [];
+  for (const r of RULES) {
+    const all: [Trade[], Trade[]] = [[], []];
+    for (const m of MARKETS) {
+      const s = r.markets.includes(m.id) ? book.get(m.id) : undefined;
+      if (!s) continue;
+      const [normal, twice] = [1, 2].map((k) => recent(replay(r, m, s, k), now)) as [Trade[], Trade[]];
+      all[0].push(...normal); all[1].push(...twice);
+      rows.push({ bot: r.id, market: m.id, normal: summary(normal), twice: summary(twice) });
+    }
+    const normal = summary(all[0]); bots.push({ bot: r.id, normal, twice: summary(all[1]), ok: passes(normal) });
+  }
+  return { at: now, rows, bots };
+}
+
+/** La vidéo a réglé ses bots sur 2021–2024, puis les a jugés sur la suite. */
+export const SPLIT = Date.UTC(2025, 0, 1);
+export interface Figures { bot: BotId; design: Tally; fresh: Tally; twice: Tally; others: Tally; years: { year: number; n: number; r: number }[] }
+/** Les 4 chiffres de la vidéo : 5 marchés avant 2025, les mêmes depuis 2025, puis avec des frais doublés, et enfin les autres marchés depuis 2025. */
+export function figures(book: Book): Figures[] {
+  return RULES.map((r) => {
+    const run = (ids: string[], k = 1) => ids.flatMap((id) => { const s = book.get(id); return s ? ended(replay(r, marketOf(id), s, k)) : []; });
+    const five = run(FIVE), others = run(MARKETS.map((m) => m.id).filter((id) => !FIVE.includes(id))), fresh = (l: Trade[]) => l.filter((t) => t.openedAt >= SPLIT);
+    const mine = [...five, ...others].filter((t) => r.markets.includes(t.market)), years = [...new Set(mine.map((t) => yearOf(t.openedAt)))].sort();
+    return {
+      bot: r.id, design: summary(five.filter((t) => t.openedAt < SPLIT)), fresh: summary(fresh(five)), twice: summary(fresh(run(FIVE, 2))), others: summary(fresh(others)),
+      years: years.map((year) => { const l = mine.filter((t) => yearOf(t.openedAt) === year); return { year, n: l.length, r: sum(l.map((t) => t.r)) }; }),
+    };
+  });
+}
+
+interface Measures {
   maxDrawdownPct: number; sharpe: number | null; sortino: number | null; profitFactor: number | null;
   /** Gain moyen par semaine comparé à la chance : sous 2, le hasard peut suffire à l'expliquer. Par semaine, car des trades ouverts ensemble gagnent ou perdent ensemble. */
   t: number;
   /** Part du gain faite par les 2 meilleurs mois, en %. null si le compte n'a pas gagné. */
   bestMonthsPct: number | null;
-  trades: number; won: number; longs: number; shorts: number; avgWin: number; avgLoss: number; worstDay: number;
+  trades: number; won: number; longs: number; shorts: number; avgWin: number; avgLoss: number; streak: number; worstDay: number;
   worst: { market: string; method: string; at: number; pnl: number; r: number; why: string }[];
   /** Nombre de trades par tranche de résultat, en R. */
   spread: { from: number; to: number; n: number }[];
+}
+export interface Run extends Measures {
+  from: number; to: number; start: number; end: number; balance: number;
+  /** Heure et valeur du compte, une fois par jour. */
+  curve: [number, number][];
+  /** Trades fermés, dans l'ordre. */
+  done: Sized[];
+  /** Plus grande part du compte en jeu au moment d'un achat, et plus grand nombre de trades ouverts ensemble. */
+  maxOpenRiskPct: number; maxOpen: number;
   dayStops: number; weekStops: number; stoppedAt: number | null; lastTradeAt: number | null;
   /** Nombre de refus par raison. */
   refusals: Record<string, number>;
 }
-const DAY = 24 * HOUR, SHORTEST = 28 * DAY, WEEK = 7 * DAY, FIRST = 365 * DAY;
 
-/** Les mesures ne lisent que le passé : couper la fin ne les change pas. */
-export const cut = (s: Series, n: number): Series => ({
-  c: s.c.slice(0, n), atr: s.atr.subarray(0, n), ema20: s.ema20.subarray(0, n), ema50: s.ema50.subarray(0, n), ema200: s.ema200.subarray(0, n),
-  adx: s.adx.subarray(0, n), rsi: s.rsi.subarray(0, n), mean: s.mean.subarray(0, n), sd: s.sd.subarray(0, n), regime: s.regime.slice(0, n),
-});
-/** Nombre de bougies terminées à l'heure `t`. */
-export function until(s: Series, t: number) {
-  let lo = 0, hi = s.c.length;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (s.c[mid]!.t + HOUR <= t) lo = mid + 1; else hi = mid; }
-  return lo;
-}
-
-export function measure(curve: [number, number][], hourlyDrawdownPct: number, done: Sized[]): Pick<Report, "maxDrawdownPct" | "sharpe" | "sortino" | "profitFactor" | "t" | "bestMonthsPct" | "trades" | "won" | "longs" | "shorts" | "avgWin" | "avgLoss" | "worstDay" | "worst" | "spread"> {
-  const rets = curve.slice(1).map(([, v], i) => v / curve[i]![1] - 1), n = rets.length, avg = n ? rets.reduce((a, b) => a + b, 0) / n : 0;
-  const sd = n > 1 ? Math.sqrt(rets.reduce((a, b) => a + (b - avg) ** 2, 0) / (n - 1)) : 0, down = n ? Math.sqrt(rets.reduce((a, b) => a + Math.min(0, b) ** 2, 0) / n) : 0;
-  const pnl = done.map((t) => t.r * t.riskEur), win = pnl.filter((x) => x > 0), loss = pnl.filter((x) => x <= 0), sum = (l: number[]) => l.reduce((a, b) => a + b, 0);
-  const weeks = curve.filter((_, i) => i % 7 === 0), months = new Map<string, number>();
+/** Bornes des tranches de résultat, en R : la plupart des trades perdent 1 R, quelques-uns gagnent beaucoup. */
+const EDGES = [-Infinity, -0.5, 0, 1, 3, 10, Infinity];
+export function measure(curve: [number, number][], hourlyDrawdownPct: number, done: Sized[]): Measures {
+  const stats = (l: number[]) => { const n = l.length, avg = n ? sum(l) / n : 0; return { n, avg, sd: n > 1 ? Math.sqrt(sum(l.map((x) => (x - avg) ** 2)) / (n - 1)) : 0 }; };
+  const gains = (c: [number, number][]) => c.slice(1).map(([, v], i) => v / c[i]![1] - 1), rets = gains(curve), day = stats(rets), down = rets.length ? Math.sqrt(sum(rets.map((x) => Math.min(0, x) ** 2)) / rets.length) : 0;
+  const pnl = done.map((t) => t.r * t.riskEur), win = pnl.filter((x) => x > 0), loss = pnl.filter((x) => x <= 0), week = stats(gains(curve.filter((_, i) => i % 7 === 0))), months = new Map<string, number>();
   curve.slice(1).forEach(([at, v], i) => { const k = new Date(at - 1).toISOString().slice(0, 7); months.set(k, (months.get(k) ?? 0) + v - curve[i]![1]); });
   const gain = curve.at(-1)![1] - curve[0]![1], best = [...months.values()].sort((a, b) => b - a).slice(0, 2);
-  const edges = [-Infinity, -1.05, -0.5, 0, 0.5, 1, 2, Infinity];
   return {
-    maxDrawdownPct: hourlyDrawdownPct, sharpe: sd > 1e-12 ? (avg / sd) * Math.sqrt(365) : null, sortino: down > 1e-12 ? (avg / down) * Math.sqrt(365) : null,
-    profitFactor: sum(loss) < 0 ? sum(win) / -sum(loss) : null, t: weeks.length > 8 ? score(weeks.slice(1).map(([, v], i) => v / weeks[i]![1] - 1)).t : 0, bestMonthsPct: gain > 0 ? (sum(best) / gain) * 100 : null, trades: done.length, won: win.length, longs: done.filter((t) => t.dir > 0).length, shorts: done.filter((t) => t.dir < 0).length,
-    avgWin: win.length ? sum(win) / win.length : 0, avgLoss: loss.length ? sum(loss) / loss.length : 0, worstDay: rets.reduce((a, b) => Math.min(a, b), 0) * 100,
-    worst: done.map((t, i) => ({ market: marketOf(t.market).name, method: methodOf(t.method).name, at: t.closedAt!, pnl: pnl[i]!, r: t.r, why: t.why! })).sort((a, b) => a.pnl - b.pnl).slice(0, 5).filter((x) => x.pnl < 0),
-    spread: edges.slice(1).map((to, i) => ({ from: Math.max(-99, edges[i]!), to: Math.min(99, to), n: done.filter((t) => t.r > edges[i]! && t.r <= to).length })),
+    maxDrawdownPct: hourlyDrawdownPct, sharpe: day.sd > 1e-12 ? (day.avg / day.sd) * Math.sqrt(365) : null, sortino: down > 1e-12 ? (day.avg / down) * Math.sqrt(365) : null,
+    profitFactor: sum(loss) < 0 ? sum(win) / -sum(loss) : null, t: week.n >= 8 && week.sd > 1e-12 ? (week.avg / week.sd) * Math.sqrt(week.n) : 0, bestMonthsPct: gain > 0 ? (sum(best) / gain) * 100 : null,
+    trades: done.length, won: win.length, longs: done.filter((t) => t.dir > 0).length, shorts: done.filter((t) => t.dir < 0).length, streak: tally(pnl).streak,
+    avgWin: win.length ? sum(win) / win.length : 0, avgLoss: loss.length ? sum(loss) / loss.length : 0, worstDay: Math.min(0, ...rets) * 100,
+    worst: done.map((t, i) => ({ market: marketOf(t.market).name, method: nameOf(t.method), at: t.closedAt!, pnl: pnl[i]!, r: t.r, why: t.why! })).sort((a, b) => a.pnl - b.pnl).slice(0, 5).filter((x) => x.pnl < 0),
+    spread: EDGES.slice(1).map((to, i) => ({ from: Math.max(-99, EDGES[i]!), to: Math.min(99, to), n: done.filter((t) => t.r > EDGES[i]! && t.r <= to).length })),
   };
 }
 
-export async function runPortfolio(book: Book, start: number, progress: (part: number) => void = () => {}, learn = learnAll, delayDays = 0, memo: Memo["map"] = new Map()): Promise<Report> {
-  const list = MARKETS.filter((m) => book.has(m.id)).map((m) => ({ m, s: book.get(m.id)!, i: 0 }));
-  if (!list.length) throw new Error("Aucun prix pour le backtest.");
-  const begin = Math.min(...list.map((x) => x.s.c[0]!.t)) + FIRST + delayDays * DAY, end = Math.max(...list.map((x) => x.s.c.at(-1)!.t)) + HOUR;
-  if (end - begin < SHORTEST) throw new Error("Il faut au moins 13 mois de prix pour le backtest.");
-  const a = newAccount(start, begin), closed: Sized[] = [], curve: [number, number][] = [[begin, start]], price = new Map<string, number>();
-  let open: Sized[] = [], models: Model[] = [], learnings = 0, relearnAt = begin, top = start, drawdown = 0, dayStops = 0, weekStops = 0, stoppedAt: number | null = null;
-  const refusals: Record<string, number> = {};
-  /** Le vrai bot apprend toujours sur 2 ans de prix : ici, un marché attend d'en avoir au moins un. */
-  const known = (s: Series, now: number) => s.c[0]!.t <= now - FIRST;
-  const equityAt = (t: number) => a.balance + open.reduce((v, x) => v + x.riskEur * openR(x, marketOf(x.market), price.get(x.market) ?? x.entry, t), 0);
-  const settle = () => { for (const t of open) if (t.closedAt !== undefined) { a.balance += t.r * t.riskEur; closed.push(t); } open = open.filter((t) => t.closedAt === undefined); };
-  /** Comme en démo : une méthode qui perd trop, même à blanc, est réduite puis mise en pause. */
-  const results = (m: MethodId, g: Group) => closed.filter((t) => t.method === m && marketOf(t.market).group === g && t.why !== "fermé à la main").map((t) => t.r);
-  for (const x of list) { x.i = until(x.s, begin); const last = x.s.c[x.i - 1]; if (last) price.set(x.m.id, last.c); }
+/** Un seul compte, les deux bots, tous leurs marchés, et l'examen de chaque semaine fait avec le passé seulement. */
+export function runPortfolio(book: Book, o: { start: number; from: number; to?: number; limits?: Limits }): Run {
+  const limits = o.limits ?? ELAN_LIMITS, places = MARKETS.filter((m) => book.has(m.id)).map((m) => ({ m, h: book.get(m.id)!.c, n: 0 }));
+  // Le bot 4 h passe en premier : si la place manque, c'est lui qui la prend.
+  const lanes = RULES.flatMap((r) => places.filter((p) => r.markets.includes(p.m.id)).map((p) => { const s = book.get(p.m.id)!, w = wave(r, s, p.m.group, Infinity); return { r, p, w, ends: endings(r, w, p.h), past: replay(r, p.m, s) }; }));
+  if (!lanes.length) throw new Error("Aucun prix pour le test.");
+  const from = Math.ceil(o.from / HOUR) * HOUR, end = o.to ?? Math.max(...places.map((p) => p.h.at(-1)!.t)) + HOUR, a = newAccount(o.start, from), price = new Map<string, number>(), done: Sized[] = [], curve: [number, number][] = [[from, o.start]], refusals: Record<string, number> = {};
+  let open: Sized[] = [], out = new Set<BotId>(), examAt = from, top = o.start, drawdown = 0, maxOpenRiskPct = 0, maxOpen = 0, dayStops = 0, weekStops = 0, stoppedAt: number | null = null;
+  const results = (at: number) => open.map((t) => t.riskEur * openR(t, marketOf(t.market), price.get(t.market) ?? t.entry, at)), value = (at: number) => careful(a.balance, results(at)), equity = (at: number) => a.balance + sum(results(at));
+  const settle = () => { for (const t of open) if (t.closedAt !== undefined) { a.balance += t.r * t.riskEur; done.push(t); } open = open.filter((t) => t.closedAt === undefined); };
+  for (const p of places) { while (p.h[p.n] && p.h[p.n]!.t < from) p.n++; const last = p.h[p.n - 1]; if (last) price.set(p.m.id, last.c); }
 
-  for (let now = begin; now < end; now += HOUR) { // `now` = début de la bougie qu'on va vivre
-    if (now >= relearnAt) {
-      // Des bougies d'avant `now` seulement.
-      const past: Book = new Map(list.filter((x) => known(x.s, now)).map((x) => [x.m.id, cut(x.s, until(x.s, now))] as const));
-      models = await learn(past, models, results, undefined, undefined, { at: now, map: memo }); learnings++; relearnAt = now + LEARN_EVERY;
-      progress((now - begin) / (end - begin));
+  for (let now = from; now < end; now += HOUR) { // `now` = début de l'heure qu'on va vivre
+    if (now >= examAt) { out = new Set(RULES.filter((r) => !passes(summary(recent(lanes.filter((x) => x.r === r).flatMap((x) => x.past), now)))).map((r) => r.id)); examAt = now + EXAM_EVERY; }
+    // 1. À l'ouverture : une bougie qui vient de finir ferme un trade, puis en ouvre un autre.
+    const plans: (typeof lanes)[number][] = [];
+    for (const x of lanes) {
+      const b = x.p.h[x.p.n], i = x.ends[x.p.n]!;
+      if (b?.t !== now || i < 0) continue;
+      const t = open.find((y) => y.market === x.p.m.id && y.method === x.r.id);
+      if (t && x.w.sign[i] === -t.dir) closeNow(t, x.p.m, b.o, now, "bougie inverse");
+      if ((!t || t.closedAt !== undefined) && opens(x.r, x.w, i)) plans.push(x);
     }
-    const found: { t: Sized; model: Model; m: typeof MARKETS[number] }[] = [];
-    for (const x of list) {
-      const b = x.s.c[x.i];
-      if (!b || b.t !== now) continue;
-      for (const t of open) if (t.market === x.m.id) step(t, x.m, b, HOUR);
-      price.set(x.m.id, b.c);
-      const next = x.s.c[x.i + 1];
-      if (next && next.t - b.t <= MAX_GAP && known(x.s, now)) for (const model of models) {
-        if (model.group !== x.m.group) continue;
-        const sig = signalAt(x.s, x.i, methodOf(model.method), model.params);
-        if (sig) found.push({ t: { ...openTrade(sig, x.m, next.o, next.t), riskEur: 0 }, model, m: x.m });
-      }
-      x.i++;
+    settle(); roll(a, value(now), now);
+    for (const x of plans) {
+      const { m } = x.p, b = x.p.h[x.p.n]!, t: Sized = { ...openTrade(order(x.r, x.w, x.ends[x.p.n]!, m.digits), m, b.o, now), riskEur: 0 }, worth = value(now), v = out.has(x.r.id) ? { why: FAILED } : allow(a, worth, open, t, m, limits);
+      if ("why" in v) { refusals[v.why] = (refusals[v.why] ?? 0) + 1; continue; }
+      t.riskEur = v.risk; open.push(t); maxOpen = Math.max(maxOpen, open.length); maxOpenRiskPct = Math.max(maxOpenRiskPct, (sum(open.map((y) => y.riskEur)) / worth) * 100);
+    }
+    // 2. L'heure passe : les stops jouent.
+    for (const p of places) {
+      const b = p.h[p.n];
+      if (b?.t !== now) continue;
+      for (const t of open) if (t.market === p.m.id) step(t, p.m, b, HOUR);
+      price.set(p.m.id, b.c); p.n++;
     }
     settle();
+    // 3. À la fin de l'heure : les limites de perte.
     const at = now + HOUR;
-    let equity = equityAt(at);
-    roll(a, equity, at);
-    for (const t of trips(a, equity)) {
-      if (t === "jour") dayStops++; else if (t === "semaine") weekStops++; else {
-        stoppedAt = at;
-        for (const o of open) closeNow(o, marketOf(o.market), price.get(o.market)!, at);
-        settle(); equity = a.balance;
-      }
+    for (const t of trips(a, value(at), limits)) {
+      if (t === "jour") dayStops++; else if (t === "semaine") weekStops++; else { stoppedAt = at; for (const y of open) closeNow(y, marketOf(y.market), price.get(y.market)!, at); settle(); }
     }
-    top = Math.max(top, equity); drawdown = Math.max(drawdown, (1 - equity / top) * 100);
+    const worth = equity(at); top = Math.max(top, worth); drawdown = Math.max(drawdown, (1 - worth / top) * 100);
     if (a.stopped) { // le vrai bot attendrait une décision : le compte ne bouge plus
-      for (const t of [Math.ceil(at / DAY) * DAY, end]) if (t > curve.at(-1)![0] && t <= end) curve.push([t, equity]);
+      for (const t of [Math.ceil(at / DAY) * DAY, end]) if (t > curve.at(-1)![0] && t <= end) curve.push([t, worth]);
       break;
     }
-    if (at % DAY === 0 || at >= end) curve.push([at, equity]);
-    for (const { t, model, m } of found.sort((p, q) => q.model.weight * q.model.test.avg - p.model.weight * p.model.test.avg)) {
-      if (!model.weight) { // à blanc, sans argent
-        if (!open.some((o) => o.market === m.id && o.method === t.method)) open.push(t);
-        continue;
-      }
-      const v = found.some((f) => f.m === m && f.model.weight && f.t.dir !== t.dir) ? { why: "deux méthodes se contredisent" } : allow(a, equity, open.filter((o) => o.riskEur > 0), t, m, model.weight);
-      if ("why" in v) refusals[v.why] = (refusals[v.why] ?? 0) + 1; else { t.riskEur = v.risk; open.push(t); }
-    }
+    if (at % DAY === 0 || at >= end) curve.push([at, worth]);
   }
-  progress(1);
-  const done = closed.filter((t) => t.riskEur > 0);
-  return { from: begin, to: end, start, end: curve.at(-1)![1], learnings, curve, ...measure(stoppedAt === null ? curve : curve.filter(([at]) => at <= stoppedAt! + DAY), drawdown, done), dayStops, weekStops, stoppedAt, lastTradeAt: done.at(-1)?.closedAt ?? null, refusals };
+  return {
+    from, to: end, start: o.start, end: curve.at(-1)![1], balance: a.balance, curve, done, ...measure(stoppedAt === null ? curve : curve.filter(([at]) => at <= stoppedAt! + DAY), drawdown, done),
+    maxOpenRiskPct, maxOpen, dayStops, weekStops, stoppedAt, lastTradeAt: done.at(-1)?.closedAt ?? null, refusals,
+  };
 }
+export const FAILED = "ce bot a raté son examen : il perd sur les 2 dernières années";
 
-export interface Start { from: number; pct: number; trades: number; stoppedAt: number | null; curve: [number, number][] }
+export interface Start { from: number; pct: number; trades: number; drawdownPct: number; stoppedAt: number | null; curve: [number, number][] }
 export type Verdict = "perdant" | "pas prouvé" | "solide";
-export interface FullReport extends Report { starts: Start[]; verdict: Verdict }
+export interface FullReport extends Omit<Run, "done"> { bots: ({ bot: BotId; eur: number } & Tally)[]; starts: Start[]; figures: Figures[]; verdict: Verdict }
 
-/** Jusqu'à 6 départs répartis sur toute la période, en jours. Le dernier garde au moins 3 mois. Un nombre entier de semaines permet de partager l'apprentissage. */
-export function startDays(spanMs: number): number[] {
-  const room = spanMs - 91 * DAY;
-  return room < WEEK ? [0] : [...new Set([0, 1, 2, 3, 4, 5].map((k) => Math.floor((k * room) / 5 / WEEK) * 7))];
-}
-
-/** « Solide » : le plus long essai doit écarter la chance, et aucun départ ne doit perdre ni finir en arrêt complet. */
-export function judge(runs: Pick<Report, "start" | "end" | "trades" | "t" | "stoppedAt">[]): Verdict {
-  const gains = runs.map((r) => r.end / r.start - 1).sort((a, b) => a - b), k = (gains.length - 1) / 2, long = runs[0]!;
+/** « Solide » : le premier essai de la liste doit écarter la chance, et aucun départ ne doit perdre ni finir en arrêt complet. */
+export function judge(runs: Pick<Run, "start" | "end" | "trades" | "t" | "stoppedAt">[]): Verdict {
+  const gains = runs.map((r) => r.end / r.start - 1).sort((a, b) => a - b), k = (gains.length - 1) / 2, main = runs[0]!;
   if (gains[Math.floor(k)]! + gains[Math.ceil(k)]! <= 0) return "perdant";
-  return runs.length >= 4 && long.trades >= 100 && long.t >= 2 && gains[0]! > 0 && runs.every((r) => r.stoppedAt === null) ? "solide" : "pas prouvé";
+  return runs.length >= 4 && main.trades >= 100 && main.t >= 2 && gains[0]! > 0 && runs.every((r) => r.stoppedAt === null) ? "solide" : "pas prouvé";
 }
 
-/** Le même backtest à plusieurs dates de départ : un bon bot gagne dans toutes les périodes. Les chiffres détaillés sont ceux du premier départ. */
-export async function runStarts(book: Book, start: number, progress: (part: number) => void = () => {}, learn = learnAll): Promise<FullReport> {
-  const times = [...book.values()].map((s) => s.c), span = Math.max(...times.map((c) => c.at(-1)!.t)) - Math.min(...times.map((c) => c[0]!.t)) - FIRST;
-  const delays = startDays(span), total = delays.reduce((a, d) => a + span - d * DAY, 0), runs: Report[] = [], memo: Memo["map"] = new Map();
-  let done = 0;
-  for (const d of delays) { const part = (span - d * DAY) / total; runs.push(await runPortfolio(book, start, (p) => progress(done + p * part), learn, d, memo)); done += part; }
-  return { ...runs[0]!, starts: runs.map((r) => ({ from: r.from, pct: (r.end / r.start - 1) * 100, trades: r.trades, stoppedAt: r.stoppedAt, curve: r.curve })), verdict: judge(runs) };
+/** Recul nécessaire avant le premier trade, et durée minimum d'un essai. */
+const WARM = 60 * DAY, SHORTEST = 91 * DAY;
+/** Le même test avec un départ par année civile. Le détail est celui de 2025, le début des années que la vidéo n'a pas utilisées pour régler ses bots. */
+export async function runStarts(book: Book, start: number, progress: (part: number) => void = () => {}): Promise<FullReport> {
+  const all = [...book.values()].map((s) => s.c).filter((c) => c.length);
+  if (!all.length) throw new Error("Aucun prix pour le test.");
+  const first = Math.min(...all.map((c) => c[0]!.t)) + WARM, end = Math.max(...all.map((c) => c.at(-1)!.t)) + HOUR, froms: number[] = [];
+  if (end - first < SHORTEST) throw new Error("Il faut au moins 5 mois de prix pour le test.");
+  for (let y = yearOf(first - 1) + 1; Date.UTC(y, 0, 1) <= end - SHORTEST; y++) froms.push(Date.UTC(y, 0, 1));
+  if (!froms.length) froms.push(first);
+  const runs: Run[] = [];
+  for (const from of froms) {
+    runs.push(runPortfolio(book, { start, from })); progress(runs.length / (froms.length + 1));
+    await new Promise((r) => setImmediate(r)); // la page reste vivante
+  }
+  const main = runs.find((r) => r.from === SPLIT) ?? runs[0]!, { done, ...detail } = main, list = figures(book);
+  progress(1);
+  return {
+    ...detail, figures: list, verdict: judge([main, ...runs.filter((r) => r !== main)]),
+    bots: RULES.map((r) => { const l = done.filter((t) => t.method === r.id); return { bot: r.id, eur: sum(l.map((t) => t.r * t.riskEur)), ...summary(l) }; }),
+    // Une valeur par semaine suffit pour dessiner les courbes.
+    starts: runs.map((r) => ({ from: r.from, pct: (r.end / r.start - 1) * 100, trades: r.trades, drawdownPct: r.maxDrawdownPct, stoppedAt: r.stoppedAt, curve: r.curve.filter((_, i) => i % 7 === 0 || i === r.curve.length - 1) })),
+  };
 }

@@ -3,15 +3,14 @@ import { readFileSync } from "node:fs";
 import { writeSafe } from "../store.ts";
 import type { Series } from "./analysis.ts";
 import { citedIn, countryName } from "./countries.ts";
-import { HOUR, MARKETS, marketOf, SUSPECT, type Quote } from "./data.ts";
+import { daily, DAY, HOUR, MARKETS, marketOf, SUSPECT, type Quote } from "./data.ts";
 import type { News } from "./news.ts";
-import { daily } from "./slow.ts";
 import * as web from "./sources.ts";
 import type { Daily, Deal, Figures } from "./sources.ts";
 import { correlation, distribution, gains, seasons, SPANS, summary } from "./stats.ts";
 import { errText } from "./text.ts";
 
-const MIN = 60_000, DAY = 24 * HOUR;
+const MIN = 60_000;
 /** Mesures de peur, taux et dollar : nom, code Yahoo, unité, et ce que ça veut dire. */
 const RATES: [id: string, name: string, symbol: string, unit: string, help: string][] = [
   ["vix", "Peur à Wall Street (VIX)", "^VIX", "", "Sous 15 : calme. Au-dessus de 25 : nerveux."],

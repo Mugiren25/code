@@ -4,14 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { START, TradingBot, type BotDeps } from "../src/trading/bot.ts";
-import { HOUR, MARKETS, type Candle, type Chart } from "../src/trading/data.ts";
-import { score, type Model } from "../src/trading/learn.ts";
+import { daily, DAY, HOUR, MARKETS, type Candle, type Chart } from "../src/trading/data.ts";
 import { LIMITS } from "../src/trading/risk.ts";
-import { daily, SLOW_MARKETS, SLOW_PARAMS, SLOW_START } from "../src/trading/slow.ts";
+import { SLOW_MARKETS, SLOW_PARAMS, SLOW_START } from "../src/trading/slow.ts";
 import { exposure } from "../src/trading/trade.ts";
 import { serveTrading } from "../src/trading/web.ts";
 
-const DAY = 24 * HOUR, MIN = 60_000, near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
+const MIN = 60_000, near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 /** Première journée : elle commence un mardi à 22 h UTC, donc c'est celle du mercredi 1er janvier 2025. */
 const D0 = Date.UTC(2025, 0, 1) - 2 * HOUR;
 type Day = [o: number, h: number, l: number, c: number];
@@ -34,7 +33,8 @@ function world(charts: Record<string, Candle[]>, slow = true) {
     const done = c.filter((b) => b.t + HOUR <= now), last = done.at(-1)!, b = c.find((x) => x.t <= now && x.t + HOUR > now), at = b ? now : last.t + HOUR, price = b ? b.o : last.c;
     return { candles: interval === "1h" ? done : [], price, at };
   } };
-  const open = async () => { const b = new TradingBot(deps); b.state.learnedAt = Infinity; b.state.studied = MARKETS.map((m) => m.id); await b.start(); return b; };
+  /** Le compte rapide reste sans trade ici : ses deux bots ont « raté » leur examen. */
+  const open = async () => { const b = new TradingBot(deps); await b.start(); b.state.exam!.at = Infinity; for (const x of b.state.exam!.bots) x.ok = false; return b; };
   /** Avance d'heure en heure, 2 minutes après chaque heure ronde. */
   const until = async (b: TradingBot, end: number) => { for (let t = Math.floor(now / HOUR) * HOUR + HOUR; t + 2 * MIN <= end; t += HOUR) { now = t + 2 * MIN; await b.tick(); } now = end; };
   return { deps, dir, sent, logs, open, until, set: (t: number) => { now = t; }, get now() { return now; } };
@@ -58,7 +58,7 @@ test("compte lent : achète une seule fois après la fin de la journée, et jama
   await w.until(bot, SIGNAL + HOUR + 10 * MIN);
   assert.deepEqual(slow.state.open.map((t) => [t.market, t.dir, t.entry]), [["btc", 1, 1028]]);
   const t = slow.state.open[0]!; // ATR 14 après la journée du signal : 10 + (32 − 10) / 14
-  near(t.entry - t.stop, 1.5 * (10 + 22 / 14), 0.02); near(t.legs[0]!.target - t.entry, 1.5 * (t.entry - t.stop)); assert.equal(t.deadline - t.openedAt, 72 * DAY);
+  near(t.entry - t.stop, 1.5 * (10 + 22 / 14), 0.02); near(t.legs[0]!.target! - t.entry, 1.5 * (t.entry - t.stop)); assert.equal(t.deadline! - t.openedAt, 72 * DAY);
   assert.equal(w.sent.filter((x) => /Compte lent.*achat Bitcoin/i.test(x)).length, 1);
   await w.until(bot, SIGNAL + 20 * HOUR);
   const again = await w.open(); await w.until(again, SIGNAL + 30 * HOUR);
@@ -88,7 +88,8 @@ test("signal du vendredi : l'achat attend la réouverture", async () => {
 });
 
 test("sans levier : 50 % du compte investi au plus, 1 % risqué au plus, et des frais faibles", async () => {
-  assert.ok(SLOW_MARKETS.length === MARKETS.length && SLOW_MARKETS.every((m) => m.leverage === 1 && m.yearlyPct === (m.id === "petrole" ? 7.5 : 0.5)));
+  assert.deepEqual(SLOW_MARKETS.map((m) => m.id), MARKETS.map((m) => m.id).filter((id) => id !== "sp500"), "les 10 marchés de son essai sur 25 ans");
+  assert.ok(SLOW_MARKETS.every((m) => m.leverage === 1 && m.yearlyPct === (m.id === "petrole" ? 7.5 : 0.5)));
   assert.ok(MARKETS.every((m) => m.leverage > 1 && m.yearlyPct > 0.5), "le compte rapide garde ses règles");
   const btc = hours([...calm(N), UP, FLAT, FLAT]), w = world({ btc, eth: btc, sol: btc }); w.set(SIGNAL - HOUR);
   const bot = await w.open(); await w.until(bot, SIGNAL + 2 * HOUR);
@@ -140,20 +141,24 @@ test("une panne du compte lent ne gêne pas le compte rapide, et prévient une s
   assert.equal(w.sent.filter((x) => x.startsWith("🚨")).length, 1); assert.match(w.sent.find((x) => x.startsWith("🚨"))!, /compte lent.*cassé/i); assert.ok(w.now - bot.lastTick < 2 * HOUR);
 });
 
-/** Prix au hasard, toujours les mêmes. */
+/** Prix au hasard, toujours les mêmes, avec des accélérations et de gros volumes : les bots du compte rapide y trouvent des bougies d'élan. */
 function walk(n: number, seed: number, start: number): Candle[] {
-  let x = seed, p = start; const rnd = () => (x = (x * 16807) % 2147483647) / 2147483647;
-  return Array.from({ length: n }, (_, i) => { const o = p; p *= 1 + (rnd() - 0.497) * 0.012; return { t: D0 + i * HOUR, o, h: Math.max(o, p) * (1 + rnd() * 0.003), l: Math.min(o, p) * (1 - rnd() * 0.003), c: p, v: 1 }; });
+  let x = seed, p = start, push = 0; const rnd = () => (x = (x * 16807) % 2147483647) / 2147483647;
+  return Array.from({ length: n }, (_, i) => {
+    if (i % 30 === 0) push = (rnd() - 0.45) * 0.04;
+    const o = p, fast = i % 30 < 3; p *= 1 + (rnd() - 0.499) * 0.01 + (fast ? push : 0);
+    return { t: D0 + i * HOUR, o, h: Math.max(o, p) * (1 + rnd() * 0.002), l: Math.min(o, p) * (1 - rnd() * 0.002), c: p, v: fast ? 300 : 80 + rnd() * 40 };
+  });
 }
 test("le compte rapide est le même au centime près, avec ou sans compte lent", async () => {
-  const charts = { btc: walk(330 * 24, 11, 60_000), eth: walk(330 * 24, 12, 3000), sol: walk(330 * 24, 13, 150) }, runs = [];
-  const models = (["cassure", "tendance", "elan"] as const).map((method, k): Model => ({ method, group: "crypto", params: { stopAtr: 2, targetR: 2, strict: false, skip: [] }, status: "validée", weight: [1, 0.25, 0][k]!, train: score([]), test: score([1, 1]), topMistake: null, lesson: "", changed: false, note: null }));
+  const charts = { btc: walk(250 * 24, 11, 60_000), eth: walk(250 * 24, 12, 3000), sol: walk(250 * 24, 13, 150) }, runs = [];
   for (const slow of [false, true]) {
-    const w = world(charts, slow); w.set(D0 + 300 * DAY); const bot = new TradingBot(w.deps); bot.state.learnedAt = Infinity; bot.state.studied = MARKETS.map((m) => m.id); bot.state.models = structuredClone(models); await bot.start();
-    await w.until(bot, D0 + 329 * DAY); runs.push({ w, bot });
+    const w = world(charts, slow); w.set(D0 + 226 * DAY); const bot = new TradingBot(w.deps); await bot.start();
+    for (const x of bot.state.exam!.bots) x.ok = true; bot.state.exam!.at = Infinity; // les deux bots tradent, quel que soit leur passé
+    await w.until(bot, D0 + 249 * DAY); runs.push({ w, bot });
   }
   const [a, b] = runs as [typeof runs[0], typeof runs[0]];
-  assert.ok(a!.bot.state.closed.filter((t) => t.riskEur > 0).length > 8, "assez de trades pour comparer"); assert.ok(b!.bot.slow!.state.open.length + b!.bot.slow!.state.closed.length > 0, "le compte lent a travaillé");
+  assert.ok(a!.bot.state.closed.length > 8, `${a!.bot.state.closed.length} trades : assez pour comparer`); assert.ok(b!.bot.slow!.state.open.length + b!.bot.slow!.state.closed.length > 0, "le compte lent a travaillé");
   assert.deepEqual(b!.bot.state, a!.bot.state); assert.equal(a!.bot.slow, null);
   const own = (l: string[]) => l.filter((x) => !/^\S+ Compte lent/.test(x)).map((x) => x.replace(/ Compte lent : [^.]*\.\d\d €[^.]*\./, ""));
   assert.deepEqual(own(b!.w.sent), own(a!.w.sent)); assert.deepEqual(b!.w.logs.filter((x) => !/compte lent/i.test(x)), a!.w.logs);
@@ -167,7 +172,7 @@ test("page du compte lent : ligne d'achat, distance, et journées du graphique",
   assert.deepEqual([m("eth").line, m("eth").held, m("btc").held, m("or").line], [1005, false, true, null]); near(m("eth").gap!, 0.5); assert.equal(m("btc").line, 1030);
   near(v.invested, t.invested); assert.ok(v.invested <= SLOW_START / 2 + 1); assert.deepEqual([v.start, v.closedCount], [SLOW_START, 0]);
   const c = await bot.liveCandles("btc", "lent"), last = c.candles.at(-1)!; assert.equal(last.t, SIGNAL); assert.equal(c.candles.length, c.line!.length); assert.equal(c.line!.at(-1), 1030); assert.equal(c.line![0], null);
-  const r = bot.candles("btc", t.id); assert.ok(r.candles.length > 50 && r.candles.at(-1)!.t === SIGNAL); assert.equal(r.line!.length, r.candles.length);
+  const r = await bot.candles("btc", t.id); assert.ok(r.candles.length > 50 && r.candles.at(-1)!.t === SIGNAL); assert.equal(r.line!.length, r.candles.length);
   assert.equal(SLOW_PARAMS.stopAtr, 1.5);
 });
 
@@ -185,6 +190,6 @@ test("un seul code d'accès pour les deux comptes, et des boutons séparés", as
     assert.equal((await post("/lent/pause", { origin: "http://mechant.example" })).status, 403); assert.equal(bot.slow!.state.paused, false);
     assert.equal((await post("/lent/pause")).status, 200); assert.deepEqual([bot.slow!.state.paused, bot.state.paused], [true, false]);
     assert.equal((await post("/lent/resume")).status, 200); assert.equal((await post("/pause")).status, 200); assert.deepEqual([bot.slow!.state.paused, bot.state.paused], [false, true]);
-    assert.equal((await post("/lent/closeall")).status, 200); assert.equal(bot.slow!.state.paused, true); assert.equal((await post("/lent/learn")).status, 404);
+    assert.equal((await post("/lent/closeall")).status, 200); assert.equal(bot.slow!.state.paused, true); assert.equal((await post("/lent/exam")).status, 404);
   } finally { server.close(); }
 });

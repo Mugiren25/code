@@ -1,6 +1,6 @@
 /** Sources publiques et gratuites du terminal, pour l'affichage seulement : le bot ne décide jamais avec. */
 import { fetchJson, fetchText, RateLimiter } from "../http.ts";
-import { despike, HOUR, parseChart } from "./data.ts";
+import { despike, HOUR, MARKETS, parseChart } from "./data.ts";
 import type { News } from "./news.ts";
 
 const DAY = 24 * HOUR, UA = { headers: { "user-agent": "Mozilla/5.0" } };
@@ -97,14 +97,14 @@ export const fetchSurface = async (coin: string, now: number) => parseSurface(aw
 
 // --- Vraies transactions des cryptos, sur Kraken.
 export interface Deal { at: number; price: number; size: number; buy: boolean }
-const PAIRS: Record<string, string> = { btc: "XBTUSD", eth: "ETHUSD", sol: "SOLUSD" };
-export const hasDeals = (id: string) => Object.hasOwn(PAIRS, id);
+const pairOf = (id: string) => MARKETS.find((m) => m.id === id)?.kraken;
+export const hasDeals = (id: string) => pairOf(id) !== undefined;
 export function parseDeals(raw: unknown): { deals: Deal[]; last: string } {
   const r = (raw as any)?.result, key = Object.keys(r ?? {}).find((k) => k !== "last");
   if (!key) throw new Error(`Kraken : ${String((raw as any)?.error?.[0] ?? "réponse vide").slice(0, 80)}`);
   return { deals: list(r[key]).map((x): Deal => ({ at: Math.round(x[2] * 1000), price: Number(x[0]), size: Number(x[1]), buy: x[3] === "b" })).filter((d) => d.at > 0 && d.price > 0 && d.size > 0), last: String(r.last ?? "") };
 }
-export const fetchDeals = async (id: string, since: string) => parseDeals(await fetchJson("Kraken", `https://api.kraken.com/0/public/Trades?pair=${PAIRS[id]}&count=1000&since=${since}`, UA, { timeoutMs: 15_000, limiter: kraken }));
+export const fetchDeals = async (id: string, since: string) => parseDeals(await fetchJson("Kraken", `https://api.kraken.com/0/public/Trades?pair=${pairOf(id)}&count=1000&since=${since}`, UA, { timeoutMs: 15_000, limiter: kraken }));
 
 // --- Chiffres des pays : Banque mondiale.
 export const FIGURES = [["croissance", "NY.GDP.MKTP.KD.ZG"], ["inflation", "FP.CPI.TOTL.ZG"], ["chomage", "SL.UEM.TOTL.ZS"], ["echanges", "BN.CAB.XOKA.GD.ZS"], ["pib", "NY.GDP.MKTP.CD"], ["habitants", "SP.POP.TOTL"]] as const;

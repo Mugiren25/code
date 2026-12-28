@@ -19,6 +19,7 @@ const TOPICS: Record<string, Topic> = {
   gbpusd: topic(["GBP=X"], "GBPUSD=X", /livre|sterling|\bboe\b|angleterre|royaume-uni|dollar|devise/i, /pound|sterling|\bboe\b|\bgbp\b|dollar/i),
   usdjpy: topic(["JPY=X"], "JPY=X", /\byen\b|japon|\bboj\b|dollar|devise/i, /\byen\b|japan|\bboj\b|\bjpy\b|dollar/i),
   nasdaq: topic(["^IXIC"], "nasdaq", /nasdaq|wall street|\bpuces\b|semi-conducteur|\btech|nvidia|\bfed\b/i, /nasdaq|wall street|stock market|\btech\b|nvidia|\bfed\b/i),
+  sp500: topic(["^GSPC"], "S&P 500", /s&p|wall street|bourse de new york|actions américaines|\bfed\b/i, /s&p|wall street|stock market|\bfed\b/i),
 };
 const limiter = new RateLimiter(300), RECENT = 21 * 86_400_000;
 

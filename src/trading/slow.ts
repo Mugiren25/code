@@ -1,34 +1,21 @@
-/** Compte lent : la « Cassure » sur des journées entières, à l'achat seulement et sans levier. Deuxième compte fictif, séparé du premier. Il lit les prix déjà chargés et ne demande rien au réseau. */
+/** Compte lent : il achète un marché qui bat son record de 48 journées, sans levier et jamais à la baisse. Deuxième compte fictif, séparé du premier. Il lit les prix déjà chargés et ne demande rien au réseau. */
 import { prepare, type Series } from "./analysis.ts";
-import { FRESH_MS, HOUR, MARKETS, type Candle, type Group, type Market, type Quote } from "./data.ts";
+import { daily, DAY, FRESH_MS, HOUR, MARKETS, type Candle, type Market, type Quote } from "./data.ts";
 import { Keep } from "./keep.ts";
-import { methodOf, signalAt, type Params } from "./methods.ts";
 import { allow, LIMITS, newAccount, roll, trips, type Account, type Sized } from "./risk.ts";
 import { eur } from "./text.ts";
 import { closeNow, openR, openTrade, step, type Signal } from "./trade.ts";
 
 export const SLOW_START = 10_000;
 /** Le réglage le plus proche de la moyenne des 8 testés sur 25 ans, et non le meilleur. */
-export const SLOW_PARAMS: Params = { stopAtr: 1.5, targetR: 1.5, strict: false, skip: [] };
-/** Sans levier, donc presque sans frais de nuit. Le contrat de pétrole de Yahoo cache environ 7 % de frais par an : ils sont ajoutés. */
-export const SLOW_MARKETS: Market[] = MARKETS.map((m) => ({ ...m, leverage: 1, yearlyPct: m.id === "petrole" ? 7.5 : 0.5 }));
+export const SLOW_PARAMS = { stopAtr: 1.5, targetR: 1.5 };
+/** Les 10 marchés de l'essai sur 25 ans : le S&P 500 n'en fait pas partie. Sans levier, donc presque sans frais de nuit. Le contrat de pétrole de Yahoo cache environ 7 % de frais par an : ils sont ajoutés. */
+export const SLOW_MARKETS: Market[] = MARKETS.filter((m) => m.id !== "sp500").map((m) => ({ ...m, leverage: 1, yearlyPct: m.id === "petrole" ? 7.5 : 0.5 }));
 const slowMarket = (id: string) => SLOW_MARKETS.find((m) => m.id === id)!;
-/** Durée maximum d'un trade, et zone regardée par la « Cassure », en journées. */
-const HOLD_DAYS = 72, ZONE = 48;
-const DAY = 24 * HOUR, WHY: Record<string, string> = { "pas assez de marge disponible": "la moitié du compte est déjà investie" };
+/** Durée maximum d'un trade, journées regardées pour le record, et recul nécessaire avant le premier achat. */
+const HOLD_DAYS = 72, ZONE = 48, WARMUP = 210;
+const WHY: Record<string, string> = { "pas assez de marge disponible": "la moitié du compte est déjà investie" };
 
-/** Regroupe des bougies d'une heure en journées de marché, de 22 h à 22 h UTC : cette heure tombe dans la pause quotidienne des marchés américains, été comme hiver. Les heures du week-end comptent avec lundi, sauf pour les cryptos. */
-export function daily(c: Candle[], group: Group): Candle[] {
-  const out: Candle[] = [];
-  for (const b of c) {
-    let t = Math.floor((b.t + 2 * HOUR) / DAY) * DAY - 2 * HOUR;
-    const end = new Date(t + DAY).getUTCDay();
-    if (group !== "crypto" && (end === 6 || end === 0)) t += (end === 6 ? 2 : 1) * DAY;
-    const p = out.at(-1);
-    if (p?.t === t) { p.h = Math.max(p.h, b.h); p.l = Math.min(p.l, b.l); p.c = b.c; p.v += b.v; } else out.push({ ...b, t });
-  }
-  return out;
-}
 /** Ligne d'achat de chaque journée : le plus haut des 48 journées d'avant. */
 export const lines = (c: Candle[]): (number | null)[] => c.map((_, i) => (i < ZONE ? null : Math.max(...c.slice(i - ZONE, i).map((b) => b.h))));
 
@@ -112,10 +99,13 @@ export class SlowAccount {
     this.cache.set(m.id, { from, done });
     return done;
   }
+  /** Première journée qui finit au-dessus du plus haut des 48 d'avant, et qui a bougé au moins autant que d'habitude. */
   private signal(s: Series, i: number, m: Market): Signal | null {
-    const g = signalAt(s, i, methodOf("cassure"), SLOW_PARAMS), p = (x: number) => x.toFixed(m.digits);
-    if (!g || g.dir < 0) return null;
-    return { ...g, holdHours: HOLD_DAYS * 24, reason: `Journée du ${this.date(s.c[i]!.t)} finie à ${p(s.c[i]!.c)}, au-dessus du plus haut des ${ZONE} journées d'avant (${p(lines(s.c.slice(0, i + 1)).at(-1)!)})` };
+    const b = s.c[i]!, before = s.c[i - 1], p = (x: number) => x.toFixed(m.digits);
+    if (!before || i < WARMUP || !(s.atr[i]! > 0)) return null;
+    const line = Math.max(...s.c.slice(i - ZONE, i).map((x) => x.h));
+    if (b.c <= line || before.c > line || b.h - b.l < s.atr[i - 1]!) return null;
+    return { method: "cassure", dir: 1, stopDist: SLOW_PARAMS.stopAtr * s.atr[i]!, holdHours: HOLD_DAYS * 24, legs: [{ offset: 0, target: SLOW_PARAMS.targetR }], reason: `Journée du ${this.date(b.t)} finie à ${p(b.c)}, au-dessus du plus haut des ${ZONE} journées d'avant (${p(line)})` };
   }
   /** Jour où finit la journée commencée à `t`. */
   private date(t: number) { return new Date(t + DAY).toLocaleDateString("fr-FR", { timeZone: "UTC", day: "2-digit", month: "2-digit" }); }
@@ -132,10 +122,10 @@ export class SlowAccount {
     if (!sig || s.open.some((t) => t.market === m.id)) return;
     if (s.paused) return this.refuse(m, "le compte est en pause");
     // L'heure en cours sera relue en entier : le trade est suivi dès son achat.
-    const t: Sized = { ...openTrade(sig, m, q.price, now), id: `lent-${m.id}-${now}`, seen: last.t, riskEur: 0 }, v = allow(s, this.equity(), s.open, t, m, 1, slowMarket);
+    const t: Sized = { ...openTrade(sig, m, q.price, now), id: `lent-${m.id}-${now}`, seen: last.t, riskEur: 0 }, v = allow(s, this.equity(), s.open, t, m, LIMITS, slowMarket);
     if ("why" in v) return this.refuse(m, WHY[v.why] ?? v.why);
     t.riskEur = v.risk; s.open.push(t);
-    const p = (x: number) => x.toFixed(m.digits), text = `achat ${m.name} à ${p(t.entry)}, stop ${p(t.stop)}, objectif ${p(t.legs[0]!.target)}, risque ${v.risk.toFixed(0)} €, ${this.value(t).toFixed(0)} € investis`;
+    const p = (x: number) => x.toFixed(m.digits), text = `achat ${m.name} à ${p(t.entry)}, stop ${p(t.stop)}, objectif ${p(t.legs[0]!.target!)}, risque ${v.risk.toFixed(0)} €, ${this.value(t).toFixed(0)} € investis`;
     this.say(text); this.save(); this.d.notify(`📈 Compte lent : ${text}\n${t.reason}`);
   }
   private refuse(m: Market, why: string) {

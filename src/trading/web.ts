@@ -36,7 +36,7 @@ input,button{font:15px ui-monospace,Consolas,monospace;padding:10px 13px;border-
 export function serveTrading(port: number, bot: TradingBot, log: (t: string) => void, code: string, t?: Terminal): Server {
   const { slow } = bot;
   const posts: Record<string, () => unknown> = {
-    pause: () => bot.setPaused(true), resume: () => bot.setPaused(false), closeall: () => bot.closeAll(), learn: () => bot.learn(), backtest: () => bot.backtest(),
+    pause: () => bot.setPaused(true), resume: () => bot.setPaused(false), closeall: () => bot.closeAll(), exam: () => bot.examine(), backtest: () => bot.backtest(),
     ...(slow && { "lent/pause": () => slow.setPaused(true), "lent/resume": () => slow.setPaused(false), "lent/closeall": () => slow.closeAll() }),
   };
   /** Écrans du terminal. Chaque panneau a son adresse : une source en panne ne bloque pas les autres. */
@@ -69,7 +69,7 @@ export function serveTrading(port: number, bot: TradingBot, log: (t: string) => 
       const market = searchParams.get("market") ?? "", trade = searchParams.get("trade"), frame = searchParams.get("frame") ?? "1h";
       const later = (p: Promise<unknown>) => void p.then((r) => send(200, "application/json", JSON.stringify(r)), (e) => send(400, "text/plain", (e as Error).message));
       if (req.method === "GET" && pathname === "/candles") {
-        if (trade) return send(200, "application/json", JSON.stringify(bot.candles(market, trade)));
+        if (trade) return later(bot.candles(market, trade));
         return FRAMES.includes(frame) ? later(bot.liveCandles(market, frame as Frame)) : send(400, "text/plain", "Durée inconnue");
       }
       if (req.method === "GET" && pathname === "/news") return later(bot.news(market));
