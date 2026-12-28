@@ -497,7 +497,7 @@ test("marché fermé : relu toutes les 10 minutes, sans rater le stop", async ()
 
 test("le test sur le passé se fait tout seul, reste affiché après un redémarrage, et un ancien format est ignoré", async () => {
   const w = world(); w.charts.set("or", walk(5000, 31, 3000, 0.006)); w.set(T0 + 4900 * HOUR);
-  const bot = await w.open(); await bot.tick(); assert.equal(bot.report, null, "les stops n'attendent pas ce calcul"); await bot.renew();
+  const bot = await w.open(); await bot.tick(); assert.equal(bot.report, null, "les stops n'attendent pas ce calcul"); assert.equal(bot.view().tested, null); await bot.renew(); assert.equal(bot.view().tested, w.now, "la page sait qu'un nouveau résultat l'attend");
   assert.equal(bot.report!.at, w.now); assert.ok(bot.report!.figures.length === 2 && bot.report!.starts.length >= 1); assert.deepEqual(new TradingBot(w.deps).report, bot.report);
   const at = bot.report!.at; await w.until(bot, w.now + 2 * HOUR); await bot.renew(); assert.equal(bot.report!.at, at, "refait seulement après un nouvel examen"); bot.examine(); await bot.renew(); assert.equal(bot.report!.at, w.now);
   const file = join(w.path, "..", "backtest.json"); writeFileSync(file, JSON.stringify({ version: 3, report: {} })); assert.equal(new TradingBot(w.deps).report, null);

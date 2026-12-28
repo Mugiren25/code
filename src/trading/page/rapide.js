@@ -43,12 +43,11 @@ export const fast = {
       + box("closed", "Trades terminés", "w8") + box("ref", "Trades refusés", "w4") + box("log", "Journal", "w8");
     for (const n of ["closed", "ref", "log"]) root.querySelector(`[data-b="${n}"]`).classList.add("scroll");
     const d = desk(root, false), { q } = d, month = new Date();
-    let S = null, R = null, read = false, which = "4h";
+    let S = null, R = null, read, which = "4h"; // read = date du test affiché
     month.setDate(1);
     async function load() {
-      const was = S?.testing; S = await get("/state");
-      draw();
-      if (!read || (was && !S.testing)) { R = await get("/report"); read = true; tests(); draw(); }
+      S = await get("/state"); draw();
+      if (read !== S.tested) { R = await get("/report"); read = S.tested; tests(); draw(); }
     }
     const market = (id) => S.markets.find((m) => m.id === id), taken = (l) => { const t = S.open.find((x) => x.id === l.trade); return t && `${t.dir > 0 ? "acheté" : "vendu"} (${l.bot === "4h" ? "4 h" : "1 h"})`; };
     function draw() {
@@ -135,7 +134,7 @@ export const fast = {
       cv.onpointermove = (e) => { const t = first + ((e.offsetX - 6) / (w - 82)) * (R.to - first); let k = c.findIndex((x) => x[0] >= t); if (k < 0) k = c.length - 1; if (k && t - c[k - 1][0] < c[k][0] - t) k--; curve(k); }; cv.onpointerleave = () => curve();
     }
     buttons(d, "", "Compte rapide", () => S, load);
-    q("exam").onclick = () => post("exam", load); q("bt").onclick = () => post("backtest", load);
+    q("exam").onclick = () => post("exam", load); q("bt").onclick = (e) => { e.target.disabled = true; e.target.textContent = "En cours…"; post("backtest", load); };
     q("which").onclick = (e) => { const b = e.target.closest("[data-w]"); if (b) { which = b.dataset.w; video(); } };
     q("pm").onclick = () => { month.setMonth(month.getMonth() - 1); cal(); }; q("nm").onclick = () => { month.setMonth(month.getMonth() + 1); cal(); };
     return { jobs: [[3000, load], ...d.jobs], arg: d.arg, resize() { d.resize(); if (R && S) video(); curve(); } };

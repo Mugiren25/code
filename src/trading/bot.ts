@@ -507,7 +507,7 @@ export class TradingBot {
     for (const t of s.closed) { const d = days[dayOf(t.closedAt!)] ??= { pnl: 0, n: 0 }; d.pnl += t.r * t.riskEur; d.n++; }
     const line = (t: Sized) => { const m = marketOf(t.market), nowR = t.closedAt === undefined ? openR(t, m, this.quotes.get(t.market)?.price ?? t.entry, now) : t.r; return { ...t, name: m.name, digits: m.digits, methodName: nameOf(t.method), nowR, pnl: t.closedAt === undefined ? this.pnl(t) : t.r * t.riskEur }; };
     return {
-      now, start: START, balance: s.balance, equity, today: equity - s.shown.day, week: equity - s.shown.week, halted: s.day.halted, weekHalted: s.week.halted, peak: s.peak, stopped: s.stopped, ready: this.ready, lastTick: this.lastTick, testing: this.testing, paused: s.paused, limits: ELAN_LIMITS,
+      now, start: START, balance: s.balance, equity, today: equity - s.shown.day, week: equity - s.shown.week, halted: s.day.halted, weekHalted: s.week.halted, peak: s.peak, stopped: s.stopped, ready: this.ready, lastTick: this.lastTick, testing: this.testing, tested: this.report?.at ?? null, paused: s.paused, limits: ELAN_LIMITS,
       openRisk: s.open.reduce((a, t) => a + t.riskEur, 0), closedCount: s.closed.length, won: s.closed.filter((t) => t.r > 0).length,
       /** Trades ouverts avec les règles actuelles : combien sont finis, leur gain, et la série de pertes en cours. Arrêts complets depuis ces règles. */
       proof: { since: s.since, closed: mine.length, gain: mine.reduce((a, t) => a + t.r * t.riskEur, 0), stops: s.stops, losses: mine.length - 1 - mine.findLastIndex((t) => t.r > 0) },

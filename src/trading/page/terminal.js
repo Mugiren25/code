@@ -40,7 +40,7 @@ function messages() {
     else if (lost.length) urgent.push({ kind: "ALERTE", text: `Prix indisponible : ${lost.join(", ")}`, link: "#rapide" });
   }
   for (const r of releases) if (r.timed && OURS[r.country] && r.at > now && r.at - now < 60 * MIN) urgent.push({ kind: "ANNONCE", text: `${r.name} (${OURS[r.country]}) dans ${lasts(Math.ceil((r.at - now) / MIN))} : les prix peuvent bouger fort`, link: "#globe" });
-  if (!titles.length) return urgent;
+  if (!titles.length || (S && !S.ready)) return urgent; // au démarrage, le message reste affiché
   return titles.flatMap((n, i) => [...(i % 3 ? [] : urgent), { kind: "INFO", text: n.title, link: n.link, note: `${n.source}, ${ago(n.at, now)}` }]);
 }
 function banner(step = 0) {
