@@ -8,6 +8,8 @@ import { checkWallet, LimitsSchema, notReady, REAL_DIR, saveReal, summarize } fr
 import { Rpc } from "./solana.ts";
 import { Store } from "./store.ts";
 
+if (process.argv.includes("--verifier")) process.exit(0); // voir index.ts
+
 let hidden = false;
 const out = new Writable({ write(chunk, _e, done) { if (!hidden) process.stdout.write(chunk); done(); } });
 const rl = createInterface({ input: process.stdin, output: out, terminal: process.stdin.isTTY });

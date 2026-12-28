@@ -6,3 +6,4 @@ data-live/
 .env
 config.json
 /wallets-a-retirer.json
+*.zip

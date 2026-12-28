@@ -24,7 +24,12 @@ export class RateLimiter {
   }
 }
 
-export async function fetchJson(label: string, url: string, init: RequestInit = {}, opts: { timeoutMs?: number; limiter?: RateLimiter } = {}): Promise<unknown> {
+interface FetchOpts { timeoutMs?: number; limiter?: RateLimiter }
+export async function fetchJson(label: string, url: string, init: RequestInit = {}, opts: FetchOpts = {}): Promise<unknown> {
+  const body = await fetchText(label, url, init, opts);
+  try { return JSON.parse(body); } catch { throw new Error(`${label} : réponse illisible`); }
+}
+export async function fetchText(label: string, url: string, init: RequestInit = {}, opts: FetchOpts = {}): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     await opts.limiter?.wait();
     let res: Response, body: string;
@@ -40,6 +45,6 @@ export async function fetchJson(label: string, url: string, init: RequestInit = 
       continue;
     }
     if (!res.ok) throw new HttpError(label, res.status, body);
-    try { return JSON.parse(body); } catch { throw new Error(`${label} : réponse illisible`); }
+    return body;
   }
 }

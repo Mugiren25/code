@@ -117,6 +117,7 @@ export function allowed(req: Pick<IncomingMessage, "headers" | "method">, port: 
 }
 
 const ACTIONS = new Set(["pause", "resume", "panic", "follow", "unfollow"]);
+export const PAGE = join(import.meta.dirname, "dashboard.html");
 
 async function readText(req: IncomingMessage, max = 200_000) {
   let text = "";
@@ -136,7 +137,7 @@ export function serve(port: number, snapshot: (chain: string) => object, act: (a
     try {
       if (!allowed(req, (server.address() as { port: number }).port)) return send(403, "text/plain", "Refusé");
       const { pathname, searchParams } = new URL(req.url ?? "/", "http://bot"), chain = searchParams.get("chain") ?? "solana";
-      if (req.method === "GET" && pathname === "/") return send(200, "text/html", readFileSync(join(import.meta.dirname, "dashboard.html"), "utf8"));
+      if (req.method === "GET" && pathname === "/") return send(200, "text/html", readFileSync(PAGE, "utf8"));
       if (req.method === "GET" && pathname === "/state") return send(200, "application/json", JSON.stringify(snapshot(chain)));
       const action = pathname.slice(1);
       if (req.method === "POST" && ACTIONS.has(action)) { act(action as Action, chain); return send(200, "application/json", "{}"); }

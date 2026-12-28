@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ChainBot } from "./chainbot.ts";
 import { Charts } from "./charts.ts";
@@ -25,7 +26,7 @@ import { newState, Store } from "./store.ts";
 import { RealSetup } from "./switch.ts";
 import { Phone, type Command } from "./telegram.ts";
 import { Trader } from "./trader.ts";
-import { Board, serve, setFunds } from "./web.ts";
+import { Board, PAGE, serve, setFunds } from "./web.ts";
 
 let board: Board | null = null;
 const log = (text: string) => { console.log(`${new Date().toISOString()} ${text}`); board?.log(text); };
@@ -259,4 +260,6 @@ async function main() {
   ]);
 }
 
+// « --verifier » : tous les fichiers viennent d'être chargés, rien n'est lancé. S'il en manque un, Node s'est arrêté en erreur avant cette ligne.
+if (process.argv.includes("--verifier")) { readFileSync(PAGE); process.exit(0); }
 main().catch((e) => { console.error((e as Error).message); process.exit(1); });

@@ -25,8 +25,35 @@ npm start
 
 Après `npm run panic` sans Telegram, pour reprendre : arrête le bot, mets `"paused": false` dans `data/state.json`, relance.
 
+## Bot de trading multi-marchés (démo)
+Sous Windows, extrais le zip et double-clique sur `INSTALLER-BOT-TRADING.bat` : il crée le raccourci « Bot de trading (demo) » sur le bureau, dans son propre dossier (`%LOCALAPPDATA%\bot-trading`), sans clé et sans toucher au bot memecoin. Ailleurs : `npm run trading`. Page : http://127.0.0.1:4175. Le code d'accès est écrit dans la fenêtre du bot, et le raccourci Windows ouvre la page tout seul. Les deux bots peuvent tourner en même temps.
+
+Le zip se fabrique avec `node deploy/zip.ts Bot-de-trading.zip`. Une mise à jour se prépare à côté de la version en place et ne la remplace qu'après avoir démarré pour de vrai. Relancer l'installation répare un bot abîmé, sans toucher au compte.
+
+- **Page en 7 écrans** : Globe (pays dans l'actualité, prochaines annonces), Graphiques, Quant, Saisons, Pays, Compte rapide et Compte lent. Une bande rouge montre d'abord les alertes du bot, puis les titres du monde. Tout sauf les deux comptes sert à comprendre : le bot ne décide jamais avec.
+- **Argent fictif, vrais prix** : or, argent, pétrole, Bitcoin, Ethereum, Solana, EUR/USD, GBP/USD, USD/JPY, Nasdaq et S&P 500. Les cryptos viennent de Deribit (Yahoo et Kraken en secours), le reste de Yahoo Finance. Aucun code ne passe d'ordre réel. Or, argent, pétrole et indices ont environ 10 minutes de retard.
+- **Deux comptes séparés de 10 000 €**, chacun avec ses trades et ses boutons Pause et Tout fermer :
+  - **Compte lent** : une seule méthode, sur des journées entières. Il achète un marché qui dépasse le plus haut de ses 48 dernières journées, sans levier, jamais à la baisse. Environ 26 trades par an. Sur 25 ans de prix, il aurait gagné environ 3,5 % par an avec une pire baisse de 11 %, et 6 années sur 26 perdent. Règles : `docs/superpowers/specs/2026-12-26-compte-lent-design.md`.
+  - **Compte rapide** : les deux bots de la vidéo de TradeIQ (28/12/2026), un en bougies de 4 heures, un en bougies d'une heure. Tout ce qui suit le concerne. Règles, essais et choix : `docs/superpowers/specs/2026-12-28-bot-elan-design.md`.
+- **Le signal, une bougie d'élan** : au moins 2 fois le mouvement moyen (ATR), finie dans son dernier quart, et au-delà des 20 bougies d'avant. Le trade s'ouvre au premier prix qui suit la bougie terminée, donc rien ne se redessine.
+  - **Bot 4 h** : achat seulement, au-dessus de la moyenne des 200 dernières bougies, stop à 1,5 ATR, sur 8 marchés : tous sauf le forex, que l'auteur déconseille en 4 h et qui perd ici aussi quand les frais doublent.
+  - **Bot 1 h** : achat et vente, stop à 3 ATR, dans le sens de la moyenne des 50 dernières journées, avec un volume d'au moins 1,5 fois la moyenne, jamais d'entrée le week-end. Seulement sur or, EUR/USD, Bitcoin, Ethereum et Solana : il perd sur les autres.
+  - **Pas de bot 15 minutes** : l'auteur en propose un, qu'il dit lui-même fragile. Essayé sur les vrais prix de 3 cryptos depuis 2020, il perd depuis 2025.
+  - **Sortie** : une bougie d'élan dans l'autre sens. Pas d'objectif, et le stop ne bouge jamais.
+- **Graphiques en direct**, de 1 minute à 1 jour, 1, 2 ou 4 à la fois : glisse pour remonter le temps, molette ou deux doigts pour le zoom. Repères à cocher (moyennes, niveaux, pivots, séances, trous, VWAP), dessins, entrées et sorties du bot, et gros ordres des cryptos.
+- **Limites** : 0,1 % du compte par trade (1 % pour le compte lent), 3 % en jeu au total, arrêt à −3 % par jour, −6 % par semaine, et arrêt complet juste avant −10 % depuis le plus haut (tout est fermé, et toi seul peux reprendre). Près d'une limite, la mise se réduit. Un trou de prix, par exemple le lundi matin, peut quand même faire perdre plus que prévu.
+- **Pourquoi une si petite mise** : 2 trades sur 3 au moins sont perdants, jusqu'à 30 de suite dans le test, et jusqu'à 12 trades sont ouverts ensemble. À 0,2 %, la moitié des départs finissent en arrêt complet. L'auteur mesure lui-même une baisse de 26 % avec sa mise de 0,5 %.
+- **Examen chaque semaine** : chaque bot rejoue ses règles sur les 2 dernières années, frais compris. S'il perd, il n'ouvre plus de trade jusqu'à ce qu'il gagne à nouveau. Les règles, elles, ne changent jamais toutes seules.
+- **Test sur le passé** depuis la page, avec un départ chaque année. Au 28/12/2026, gains divisés par pertes depuis 2025, frais compris, sur les 5 marchés de la vidéo : **2,65 pour le bot 4 h** (auteur : 2,52) et **1,55 pour le bot 1 h** (auteur : 1,83) ; avec des frais doublés, 2,01 et 1,24. Compte entier parti en 2025, avec les marchés de chaque bot : +33 % en 2 ans, pire baisse 7,4 %. **Verdict : pas encore prouvé**, car la chance peut encore expliquer ce gain (indice 1,8, il faut 2) et 2 mois font 66 % du gain. Avant 2024, il n'y a que les 3 cryptos : aucune source gratuite ne donne les heures des autres marchés plus loin.
+- **Avant de penser au réel** : un test « solide », 3 mois et 100 trades en démo, une démo gagnante et aucun arrêt complet. Écart, glissement et frais de nuit sont des estimations. Le contrat à terme change plusieurs fois par an, ce qui crée parfois de faux mouvements dans l'historique.
+- **Alertes** sur le téléphone relié au bot memecoin, ou avec `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID`. Un message arrive chaque matin après 9 h : s'il manque, le bot est arrêté. Ordinateur éteint, aucune alerte ne peut partir.
+- **Sources publiques, sans clé ni compte** : Yahoo Finance, Google Actualités, CFTC (paris des gros acteurs), Deribit (options), Kraken (gros ordres), Banque mondiale (chiffres des pays). Une source en panne affiche « Indisponible » et le reste marche.
+- Données dans `data/trading/`, avec 3 sauvegardes. Le compte lent est dans `lent.json`. Pour repartir de zéro, renomme ce dossier. En cas de panne, `journal.txt` garde les messages, sans aucune clé.
+
 ## Sur Windows, sans ligne de commande
 Extrais le zip, puis double-clique sur `INSTALLER-WINDOWS.bat`. Il installe tout dans `%LOCALAPPDATA%\memecoin-bot`, sans droits administrateur, et crée un dossier `Bot memecoin` sur le bureau.
+
+Le zip se fabrique avec `node deploy/zip.ts --memecoin PolarTrade.zip`. Il prend ton `config.json` s'il est dans ce dossier : garde ce zip pour toi. Comme pour le bot de trading, une mise à jour se prépare à côté de la version en place et ne la remplace qu'après avoir démarré pour de vrai. Relancer l'installation répare un bot abîmé, sans toucher à tes clés, tes réglages ni tes trades.
 
 ## Tableau de bord
 Quand le bot tourne, ouvre http://127.0.0.1:4173 (4174 en mode réel). La page n'est accessible que depuis cet ordinateur.
@@ -73,7 +100,7 @@ Dans « Passer en argent réel », coche « Passer tout seul ». Le bot bascule 
 Le guide pas à pas est dans `TUTORIEL-MODE-REEL.html`. En bref : `npm run setup-real` demande la clé privée d'un wallet réservé au bot, puis `npm run start-real` démarre avec de l'argent réel. `npm start` reste toujours en simulation. Clé, limites et historique sont dans `data-live/`, séparés de la simulation. Prévu pour Windows, pas pour l'installateur serveur.
 
 ## Sur un serveur (24h/24)
-Ubuntu 22.04 ou plus récent, 1 Go de mémoire. Depuis le dossier dézippé, qui contient `config.json` :
+Ubuntu 22.04 ou plus récent, 1 Go de mémoire. Depuis une copie de ce dépôt, avec ton `config.json` dedans (le zip Windows ne suffit pas) :
 
 ```bash
 sudo bash deploy/install.sh
@@ -93,7 +120,7 @@ Ensuite : `memebot logs`, `memebot report`, `memebot panic`, `memebot resume`, `
 - La simulation est plus optimiste que le réel : ordres ratés, bots plus rapides et MEV ne sont estimés que par `costs`.
 - Une route de vente au moment de l'achat ne garantit pas qu'elle existera plus tard.
 - Les tokens encore sur la courbe pump.fun sont en général refusés, faute de liquidité publiée.
-- Les wallets sont suivis en direct par WebSocket, avec une relecture de contrôle toutes les 1 à 5 minutes selon leur nombre. Les transactions échouées et les simples envois sont ignorés sans être lus. Helius compte aussi les données reçues en direct : un wallet bombardé de fausses transactions peut vider les crédits gratuits du mois à lui seul. Le bot le détecte (120 fausses transactions en une minute), te prévient, et le lit une fois par minute au lieu de le suivre en direct pendant 6 heures. Si le direct tombe, ils sont interrogés toutes les 5 secondes. Pendant un arrêt du bot, rien n'est surveillé, et les trades de plus de 10 minutes ne sont pas rattrapés.
+- Les wallets sont suivis en direct par WebSocket, avec une relecture de contrôle toutes les 1 à 5 minutes selon leur nombre. Les transactions échouées, les simples envois et celles qui ne déplacent aucun token sont ignorés sans être lus. Helius compte aussi les données reçues en direct : un wallet bombardé de fausses transactions peut vider les crédits gratuits du mois à lui seul. Au-delà de 10 Mo de fausses transactions en une heure, le bot te prévient et arrête de le suivre en direct pendant 6 heures : il le vérifie une fois par minute, avec 5 lectures au plus, et peut rater ses trades. Si le direct tombe, ils sont interrogés toutes les 5 secondes. Pendant un arrêt du bot, rien n'est surveillé, et les trades de plus de 10 minutes ne sont pas rattrapés.
 - Deux wallets d'une même personne comptent comme deux acheteurs : n'en garde qu'un par personne.
 - **Un RPC dédié est nécessaire.** Le RPC public refuse souvent la lecture des plus gros détenteurs (erreur 429). Sans elle, le bot bloque tous les achats.
 - `startingBalanceSol` ne compte qu'au premier lancement. Pour repartir de zéro, renomme le dossier `data`.
