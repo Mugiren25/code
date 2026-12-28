@@ -190,6 +190,35 @@ test("page : prix moyen pondéré, trous et graduations", async () => {
   assert.deepEqual(ticks(100, 101, 4), [100, 100.25, 100.5, 100.75, 101]); assert.deepEqual(ticks(100, 101, 4, 0.1), [100, 100.5, 101]); assert.deepEqual(ticks(100, 100.2, 5, 0.1).map((x: number) => x.toFixed(1)), ["100.0", "100.1", "100.2"]);
 });
 
+test("page : bougies d'élan, avec le niveau dépassé tracé sur les 20 bougies d'avant", async () => {
+  const { bursts } = await page("graphe"), n = 30, fill = <T>(x: T) => Array.from({ length: n }, () => x), sign = fill(0), miss = fill<string | null>(null), high = fill<number | null>(110), low = fill<number | null>(90);
+  sign[5] = 1; miss[5] = "volume trop faible"; sign[25] = -1; miss[25] = ""; high[25] = 120; low[25] = 80;
+  assert.deepEqual(bursts({ high, low, sign, miss }), [{ i: 5, dir: 1, from: 0, level: 110, full: false, miss: "volume trop faible" }, { i: 25, dir: -1, from: 5, level: 80, full: true, miss: "" }]);
+  assert.deepEqual(bursts(undefined), []); assert.deepEqual(bursts({ high: [null], low: [null], sign: [1], miss: [""] }), [], "sans les 20 bougies d'avant, rien à tracer");
+});
+
+test("page : meilleur prix d'un trade, sans jamais montrer la suite pendant une relecture", async () => {
+  const { reach } = await page("graphe"), t = { dir: 1, entry: 100, stop: 90, best: 3 }, s = { dir: -1, entry: 100, stop: 110, best: 2.5 }, bar = (h: number, l: number) => ({ h, l });
+  assert.deepEqual([reach(t), reach(s), reach({ ...t, best: 0 })], [130, 75, 100]);
+  assert.deepEqual([reach(t, [bar(104, 99), bar(112, 101)]), reach(t, [bar(150, 99)]), reach(t, [bar(99, 95)]), reach(t, []), reach(s, [bar(101, 88)])], [112, 130, 100, 100, 88]);
+});
+
+test("page : barres couchées autour de zéro et anneau", async () => {
+  const { rows, ring } = await page("courbes"), sizes = (svg: string) => [...svg.matchAll(/<rect class="b [pm]" x="([\d.]+)" [^>]*?width="([\d.]+)"/g)].map((m) => [Number(m[1]), Number(m[2])] as [number, number]);
+  const svg = rows({ w: 400, label: "Par année", items: [{ name: "2021", v: 100 }, { name: "2022", v: -50, text: "−50 fois" }, { name: "2023", v: 0 }] }), [a, b] = sizes(svg) as [[number, number], [number, number]];
+  assert.equal(sizes(svg).length, 2, "zéro n'a pas de barre"); assert.ok(Math.abs(a[0] - (b[0] + b[1])) < 0.2, "les deux partent du même trait"); assert.ok(Math.abs(a[1] - 2 * b[1]) < 0.3, "deux fois plus long pour deux fois plus");
+  assert.match(svg, />−50 fois</); assert.match(svg, /role="img" aria-label="Par année"/); assert.doesNotMatch(svg + rows({ w: 300, label: "", items: [{ name: "x", v: 0 }] }) + rows({ w: 300, label: "", items: [] }) + ring({ part: 0, label: "" }) + ring({ part: 1, label: "" }), /NaN|Infinity|undefined/);
+  const arc = (part: number) => (/stroke-dasharray="([\d.]+) ([\d.]+)"/.exec(ring({ part, label: "" })) ?? []).slice(1).map(Number); const [on, all] = arc(0.25) as [number, number]; assert.ok(Math.abs(on / all - 0.25) < 0.002); assert.equal(arc(0)[0], 0);
+});
+
+test("page : ce que chaque bot attend, et « environ 1 sur 4 »", async () => {
+  const { waits, oneIn } = await page("rapide"), lane = { buy: 102, sell: 95 };
+  assert.deepEqual(waits(lane, 100).map((x: { dir: number; level: number; gap: number }) => [x.dir, x.level, Number(x.gap.toFixed(3))]), [[1, 102, 2], [-1, 95, 5]]);
+  assert.deepEqual(waits({ buy: 110, sell: 99 }, 100).map((x: { dir: number }) => x.dir), [-1, 1], "le plus proche d'abord"); assert.equal(waits({ buy: 98, sell: null }, 100)[0].gap, 0, "déjà au-dessus : il ne reste qu'à finir là");
+  assert.deepEqual([waits({ buy: null, sell: null }, 100), waits(lane, null)], [[], []]);
+  assert.deepEqual([oneIn(23, 93), oneIn(122, 381), oneIn(0, 12), oneIn(0, 0), oneIn(9, 10)], ["environ 1 sur 4", "environ 1 sur 3", "aucun", "aucun trade", "9 sur 10"]);
+});
+
 test("page : niveaux d'hier, de la semaine dernière et pivots", async () => {
   const { dayLevels } = await page("graphiques"), at = (day: number) => Date.UTC(2026, 11, day - 1, 22), c = (day: number, o: number, h: number, l: number, cl: number): Candle => ({ t: at(day), o, h, l, c: cl, v: 0 });
   // Semaine du 14 décembre, puis lundi 21, mardi 22 et mercredi 23 en cours.

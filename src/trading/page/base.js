@@ -23,7 +23,7 @@ export const ago = (t, now = Date.now()) => { const m = Math.max(0, Math.round((
 export const lasts = (min) => (min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h ${two(min % 60)}` : `${Math.floor(min / 1440)} j ${Math.floor((min % 1440) / 60)} h`);
 
 /** Couleurs des dessins, vérifiées pour les daltoniens sur ce fond. */
-export const C = { bg: "#07070c", card: "#0b0b12", deep: "#08080e", grid: "#181823", axis: "#3a394c", ink: "#ececf4", mut: "#9a9ab2", acc: "#7c5cff", violet: "#a996ff", cy: "#5fc9f3", up: "#3ddc84", down: "#ff5d6c", warn: "#f2c14e", blue: "#338ced", amber: "#d28e05", pink: "#e24d8b", buy: "#00a888", sell: "#9887ef" };
+export const C = { bg: "#07070c", card: "#0b0b12", deep: "#08080e", grid: "#181823", axis: "#3a394c", ink: "#ececf4", mut: "#9a9ab2", acc: "#7c5cff", violet: "#a996ff", cy: "#5fc9f3", up: "#3ddc84", down: "#ff5d6c", warn: "#f2c14e", gold: "#ffdf70", blue: "#338ced", amber: "#d28e05", pink: "#e24d8b", buy: "#00a888", sell: "#9887ef" };
 export const MONO = "'JetBrains Mono',ui-monospace,Consolas,monospace";
 
 const drawn = new WeakMap();
@@ -91,7 +91,7 @@ let flags = null;
 /** Drapeaux, lus une seule fois. */
 export async function loadFlags() { try { flags ??= await get("/page/drapeaux.json"); } catch { /* la page marche sans */ } }
 export const flag = (code, size = 16) => (flags?.[code] ? `<img class="drapeau" alt="" width="${size}" height="${size}" src="data:image/svg+xml,${encodeURIComponent(flags[code])}">` : "");
-const COINS = { or: ["Au", "#e0b040"], argent: ["Ag", "#b9bfd0"], petrole: ["P", "#8a8aa3"], btc: ["₿", "#f7931a"], eth: ["Ξ", "#8ea2ff"], sol: ["S", "#36d6b0"] }, LANDS = { eurusd: "EU", gbpusd: "GB", usdjpy: "JP", nasdaq: "US" };
+const COINS = { or: ["Au", "#e0b040"], argent: ["Ag", "#b9bfd0"], petrole: ["P", "#8a8aa3"], btc: ["₿", "#f7931a"], eth: ["Ξ", "#8ea2ff"], sol: ["S", "#36d6b0"] }, LANDS = { eurusd: "EU", gbpusd: "GB", usdjpy: "JP", nasdaq: "US", sp500: "US" };
 /** Petit signe rond d'un marché. */
 export const coin = (id) => (LANDS[id] ? flag(LANDS[id], 18) : COINS[id] ? `<i class="jeton" style="color:${COINS[id][1]}">${COINS[id][0]}</i>` : "");
 

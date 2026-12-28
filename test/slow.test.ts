@@ -60,6 +60,7 @@ test("compte lent : achète une seule fois après la fin de la journée, et jama
   const t = slow.state.open[0]!; // ATR 14 après la journée du signal : 10 + (32 − 10) / 14
   near(t.entry - t.stop, 1.5 * (10 + 22 / 14), 0.02); near(t.legs[0]!.target! - t.entry, 1.5 * (t.entry - t.stop)); assert.equal(t.deadline! - t.openedAt, 72 * DAY);
   assert.equal(w.sent.filter((x) => /Compte lent.*achat Bitcoin/i.test(x)).length, 1);
+  assert.deepEqual([...w.sent, ...slow.view().events.map((e) => e.text), t.reason].filter((x) => /\d\.\d/.test(x)), [], "aucun nombre à l'anglaise");
   await w.until(bot, SIGNAL + 20 * HOUR);
   const again = await w.open(); await w.until(again, SIGNAL + 30 * HOUR);
   assert.equal(again.slow!.state.open.length + again.slow!.state.closed.length, 1, "pas de doublon, même après un redémarrage");
@@ -160,7 +161,7 @@ test("le compte rapide est le même au centime près, avec ou sans compte lent",
   const [a, b] = runs as [typeof runs[0], typeof runs[0]];
   assert.ok(a!.bot.state.closed.length > 8, `${a!.bot.state.closed.length} trades : assez pour comparer`); assert.ok(b!.bot.slow!.state.open.length + b!.bot.slow!.state.closed.length > 0, "le compte lent a travaillé");
   assert.deepEqual(b!.bot.state, a!.bot.state); assert.equal(a!.bot.slow, null);
-  const own = (l: string[]) => l.filter((x) => !/^\S+ Compte lent/.test(x)).map((x) => x.replace(/ Compte lent : [^.]*\.\d\d €[^.]*\./, ""));
+  const own = (l: string[]) => l.filter((x) => !/^\S+ Compte lent/.test(x)).map((x) => x.replace(/ Compte lent : [^.]*\./, ""));
   assert.deepEqual(own(b!.w.sent), own(a!.w.sent)); assert.deepEqual(b!.w.logs.filter((x) => !/compte lent/i.test(x)), a!.w.logs);
 });
 

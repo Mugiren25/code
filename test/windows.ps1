@@ -71,7 +71,12 @@ Check 'raccourci' {
 Check 'bot memecoin intact' { if (((Get-ChildItem $meme -Recurse -File | Get-FileHash).Hash -join '') -ne $before) { throw 'modifié' } }
 Check 'lancement par le raccourci' { Start-Bot }
 $first = Get-Date
-Check 'prix chargés' { $s = Wait-For 200 { $x = Get-State; if ($x.ready) { $x } }; $script:since = $s.since; "$(@($s.markets | Where-Object { $_.price }).Count) marchés sur 10, $($s.models.Count) réglages, compte $($s.equity)" }
+Check 'prix chargés et examen passé' {
+  $s = Wait-For 200 { $x = Get-State; if ($x.ready -and $x.exam) { $x } }; $script:since = $s.since
+  if ($s.rules.Count -ne 2 -or $s.exam.bots.Count -ne 2) { throw "$($s.rules.Count) bots, $($s.exam.bots.Count) examens" }
+  "$(@($s.markets | Where-Object { $_.price }).Count) marchés sur 11, $(($s.exam.bots | ForEach-Object { "bot $($_.bot) : $($_.normal.n) trades, réussi $($_.ok)" }) -join ', '), compte $($s.equity)"
+}
+Check 'test du passé' { $o = Wait-For 200 { $r = Get-State 'report'; if ($r.figures) { $r } }; if ($o.starts.Count -lt 5 -or $o.figures.Count -ne 2) { throw "$($o.starts.Count) départs, $($o.figures.Count) bots" }; "$($o.trades) trades, $($o.starts.Count) départs, verdict $($o.verdict)" }
 Check 'fenêtre' { $w = @(Get-Process | Where-Object { $_.MainWindowTitle -like '*Bot de trading*' }); if (-not $w) { throw 'aucune' }; ($w | ForEach-Object { "$($_.ProcessName) : $($_.MainWindowTitle)" }) -join ', ' }
 Check 'mise en veille bloquée' { $o = powercfg /requests | Out-String; if ($o -notmatch 'powershell') { throw $o } }
 Check 'navigateur ouvert' { $b = Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $b) { throw 'aucun' }; $b.ProcessName }
@@ -81,10 +86,10 @@ Check 'page dans Edge' {
   $code = [IO.File]::ReadAllText("$data\code.txt").Trim(); $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; $dom = "$env:RUNNER_TEMP\page.html"
   Start-Process $edge "--headless=new --disable-gpu --user-data-dir=`"$env:RUNNER_TEMP\edge`" --virtual-time-budget=8000 --dump-dom $url/ouvrir/$code#rapide" -Wait -RedirectStandardOutput $dom
   $text = [IO.File]::ReadAllText($dom)
-  foreach ($word in 'Compte fictif', '10 marchés sur 10 prêts', 'Bitcoin', 'Suivre la tendance') { if (-not $text.Contains($word)) { throw "« $word » absent" } }
+  foreach ($word in 'Compte fictif', '11 marchés sur 11 prêts', 'Bitcoin', 'Le signal : la bougie d''élan', 'Examen réussi', 'Frais doublés, depuis 2025', 'Et avec un autre départ') { if (-not $text.Contains($word)) { throw "« $word » absent" } }
   if ($text -match '<div id="err"[^>]*display: ?block[^>]*>([^<]*)') { throw "message d'erreur affiché : $($Matches[1])" }
   $marches = [regex]::Matches($text, '<button data-m="\w+"').Count; $actus = [regex]::Matches($text, '<a href="https:').Count
-  if ($marches -ne 10 -or -not $actus) { throw "$marches marchés et $actus actualités" }
+  if ($marches -ne 11 -or -not $actus) { throw "$marches marchés et $actus actualités" }
   "$marches marchés et $actus actualités affichés"
 }
 Check 'compte lent' { $l = Get-State 'lent/state'; if ($l.problem -or $l.start -ne 10000 -or $l.markets.Count -ne 10) { throw "$($l.problem) $($l.start) $($l.markets.Count)" }; if (-not (Test-Path "$data\lent.json")) { throw 'pas enregistré' }; "$(@($l.markets | Where-Object { $_.line }).Count) lignes d'achat sur 10, compte $($l.equity)" }

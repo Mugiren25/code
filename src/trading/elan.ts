@@ -2,6 +2,7 @@
  * Ces règles sont fixes : le bot ne les change pas lui-même. Voir docs/superpowers/specs/2026-12-28-bot-elan-design.md. */
 import { prepare, type Series } from "./analysis.ts";
 import { daily, DAY, group, HOUR, MARKETS, type Candle, type Group } from "./data.ts";
+import { num } from "./text.ts";
 import type { Signal } from "./trade.ts";
 
 export type BotId = "4h" | "1h";
@@ -80,15 +81,15 @@ export function look(r: Rules, w: Wave, i: number): Look | null {
   if (r.size === HOUR) {
     if ([0, 6].includes(new Date(b.t).getUTCDay())) missing.push("pas d'entrée le week-end");
     const v = w.volume[i]!;
-    if (!(v >= VOLUME)) missing.push(Number.isNaN(v) ? "volume inconnu" : `volume trop faible (${v.toFixed(1).replace(".", ",")} fois la moyenne, il en faut ${String(VOLUME).replace(".", ",")})`);
+    if (!(v >= VOLUME)) missing.push(Number.isNaN(v) ? "volume inconnu" : `volume trop faible (${num(v, 1)} fois la moyenne, il en faut ${num(VOLUME, 1)})`);
   }
   return { dir, missing };
 }
 /** Ordre à passer au prochain prix, pour la bougie d'élan `i`. */
 export function order(r: Rules, w: Wave, i: number, digits: number): Signal {
-  const b = w.c[i]!, dir = w.sign[i] as 1 | -1, size = ((b.h - b.l) / w.atr[i - 1]!).toFixed(1).replace(".", ",");
+  const b = w.c[i]!, dir = w.sign[i] as 1 | -1, size = num((b.h - b.l) / w.atr[i - 1]!, 1);
   return {
     method: r.id, dir, stopDist: r.stopAtr * w.atr[i]!, legs: [{ offset: 0 }],
-    reason: `Bougie d'élan ${dir > 0 ? "verte" : "rouge"}, ${size} fois le mouvement moyen, fermée à ${b.c.toFixed(digits)}, ${dir > 0 ? "au-dessus du plus haut" : "sous le plus bas"} des ${ZONE} bougies d'avant (${(dir > 0 ? w.high : w.low)[i]!.toFixed(digits)})`,
+    reason: `Bougie d'élan ${dir > 0 ? "verte" : "rouge"}, ${size} fois le mouvement moyen, fermée à ${num(b.c, digits)}, ${dir > 0 ? "au-dessus du plus haut" : "sous le plus bas"} des ${ZONE} bougies d'avant (${num((dir > 0 ? w.high : w.low)[i]!, digits)})`,
   };
 }

@@ -3,7 +3,7 @@ import { prepare, type Series } from "./analysis.ts";
 import { daily, DAY, FRESH_MS, HOUR, MARKETS, type Candle, type Market, type Quote } from "./data.ts";
 import { Keep } from "./keep.ts";
 import { allow, LIMITS, newAccount, roll, trips, type Account, type Sized } from "./risk.ts";
-import { eur } from "./text.ts";
+import { eur, num } from "./text.ts";
 import { closeNow, openR, openTrade, step, type Signal } from "./trade.ts";
 
 export const SLOW_START = 10_000;
@@ -101,7 +101,7 @@ export class SlowAccount {
   }
   /** Première journée qui finit au-dessus du plus haut des 48 d'avant, et qui a bougé au moins autant que d'habitude. */
   private signal(s: Series, i: number, m: Market): Signal | null {
-    const b = s.c[i]!, before = s.c[i - 1], p = (x: number) => x.toFixed(m.digits);
+    const b = s.c[i]!, before = s.c[i - 1], p = (x: number) => num(x, m.digits);
     if (!before || i < WARMUP || !(s.atr[i]! > 0)) return null;
     const line = Math.max(...s.c.slice(i - ZONE, i).map((x) => x.h));
     if (b.c <= line || before.c > line || b.h - b.l < s.atr[i - 1]!) return null;
@@ -125,7 +125,7 @@ export class SlowAccount {
     const t: Sized = { ...openTrade(sig, m, q.price, now), id: `lent-${m.id}-${now}`, seen: last.t, riskEur: 0 }, v = allow(s, this.equity(), s.open, t, m, LIMITS, slowMarket);
     if ("why" in v) return this.refuse(m, WHY[v.why] ?? v.why);
     t.riskEur = v.risk; s.open.push(t);
-    const p = (x: number) => x.toFixed(m.digits), text = `achat ${m.name} à ${p(t.entry)}, stop ${p(t.stop)}, objectif ${p(t.legs[0]!.target!)}, risque ${v.risk.toFixed(0)} €, ${this.value(t).toFixed(0)} € investis`;
+    const p = (x: number) => num(x, m.digits), text = `achat ${m.name} à ${p(t.entry)}, stop ${p(t.stop)}, objectif ${p(t.legs[0]!.target!)}, risque ${num(v.risk, 0)} €, ${num(this.value(t), 0)} € investis`;
     this.say(text); this.save(); this.d.notify(`📈 Compte lent : ${text}\n${t.reason}`);
   }
   private refuse(m: Market, why: string) {

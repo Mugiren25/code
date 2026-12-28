@@ -1,9 +1,10 @@
 /** Cadre du terminal : horloges, bande rouge, menu, prix qui défilent, et choix de l'écran. */
 import { $, ago, arrow, bubble, cls, coin, esc, eur, fail, get, html, lasts, loadFlags, num, signed, two } from "./base.js";
-import { fast, slow } from "./comptes.js";
+import { slow } from "./comptes.js";
 import { countries, quant, seasons } from "./ecrans.js";
 import { globe } from "./globe.js";
 import { charts } from "./graphiques.js";
+import { fast } from "./rapide.js";
 
 const SCREENS = [globe, charts, quant, seasons, countries, fast, slow], MIN = 60_000;
 /** Pays dont les annonces bougent directement tes marchés. */
@@ -35,7 +36,7 @@ function messages() {
     if (S.slowProblem) urgent.push({ kind: "ALERTE", text: `Compte lent : ${S.slowProblem}`, link: "#lent" });
     const lost = S.markets.filter((m) => m.problem).map((m) => m.name);
     if (lost.length === S.markets.length) urgent.push({ kind: "ALERTE", text: "Aucun prix reçu. Vérifie ta connexion internet : le bot réessaie tout seul.", link: "#rapide" });
-    else if (!S.ready) urgent.push({ kind: "DÉMARRAGE", text: "Le bot charge 2 ans de prix. Compte une à deux minutes.", link: "#rapide" });
+    else if (!S.ready) urgent.push({ kind: "DÉMARRAGE", text: "Le bot charge les prix passés, puis passe son examen. Compte une minute.", link: "#rapide" });
     else if (lost.length) urgent.push({ kind: "ALERTE", text: `Prix indisponible : ${lost.join(", ")}`, link: "#rapide" });
   }
   for (const r of releases) if (r.timed && OURS[r.country] && r.at > now && r.at - now < 60 * MIN) urgent.push({ kind: "ANNONCE", text: `${r.name} (${OURS[r.country]}) dans ${lasts(Math.ceil((r.at - now) / MIN))} : les prix peuvent bouger fort`, link: "#globe" });

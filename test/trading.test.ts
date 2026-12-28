@@ -10,6 +10,7 @@ import { DAY, despike, group, HOUR, marketOf, MARKETS, merge, parseChart, parseQ
 import { RULES, wave, type Rules } from "../src/trading/elan.ts";
 import { parseNews, pickNews, type News } from "../src/trading/news.ts";
 import { allow, ELAN_LIMITS, LIMITS, newAccount, roll, trips, weekOf, type Sized } from "../src/trading/risk.ts";
+import { eur, num } from "../src/trading/text.ts";
 import { openTrade, step, type Signal } from "../src/trading/trade.ts";
 import { accessCode, markRunning, serveTrading } from "../src/trading/web.ts";
 
@@ -129,6 +130,7 @@ test("le stop compte même bot éteint, et le solde suit", async () => {
   const again = await w.open(); assert.equal(bot.state.open.length, 1);
   assert.equal(again.state.open.length, 0); assert.equal(again.state.closed[0]!.why, "stop"); near(again.state.balance, START - t.riskEur, 0.01);
   assert.ok(w.sent.some((x) => x.startsWith("❌"))); assert.equal(JSON.parse(readFileSync(w.path, "utf8")).closed.length, 1);
+  assert.deepEqual([...w.sent, ...again.view().events.map((e) => e.text), t.reason].filter((x) => /\d\.\d/.test(x)), [], "aucun nombre à l'anglaise");
 });
 
 test("une bougie d'élan rouge ferme l'achat au prix du moment, même si le bot était éteint quand elle a fini", async () => {
@@ -352,11 +354,17 @@ test("prix en direct : la bougie en cours s'affiche, mais ne sert jamais à déc
   assert.deepEqual(group([bar(0, 1, 5, 1, 2), bar(1, 2, 9, 0, 3), bar(4, 3, 3, 3, 3)], 4 * HOUR).map((b) => [b.o, b.h, b.l, b.c, b.v]), [[1, 9, 0, 3, 2], [3, 3, 3, 3, 1]]);
 });
 
+test("textes : nombres à la française, sans « −0 »", () => {
+  assert.deepEqual([num(3591.6, 1), num(1.06712, 5), num(-1234567.891), num(-0.001), num(999.6, 0), num(1000, 0)], ["3\u00a0591,6", "1,06712", "−1\u00a0234\u00a0567,89", "0,00", "1\u00a0000", "1\u00a0000"]);
+  assert.deepEqual([eur(-1234.5), eur(12), eur(-0.001)], ["−1\u00a0234,50 €", "+12,00 €", "0,00 €"]);
+});
+
 test("graphique du bot : ligne des 20 bougies, tendance et bougies d'élan, alignées sur les bougies", async () => {
   const { w, bot, t } = await bought(), entry = k4(SIGNAL), x = await bot.liveCandles("petrole", "4h"), b = x.bot!, i = x.candles.findIndex((c) => c.t === entry);
-  for (const l of [b.high, b.low, b.trend, b.sign]) assert.equal(l.length, x.candles.length);
+  for (const l of [b.high, b.low, b.trend, b.sign, b.miss]) assert.equal(l.length, x.candles.length);
+  assert.equal(b.miss[i], "", "rien ne manque : cette bougie ouvre un trade"); assert.ok(b.miss.every((m, k) => (m === null) === (b.sign[k] === 0)));
   assert.equal(b.sign[i], 1); near(b.high[i]!, Math.max(...x.candles.slice(i - 20, i).map((c) => c.h))); near(b.low[i]!, Math.min(...x.candles.slice(i - 20, i).map((c) => c.l))); assert.ok(b.trend[i]! < x.candles[i]!.c); assert.equal(b.high[0], null); assert.equal(b.trend[100], null);
-  assert.equal((await bot.liveCandles("petrole", "1h")).bot, undefined, "le bot 1 h ne suit pas le pétrole");
+  assert.equal(b.both, false, "ce bot ne vend jamais"); assert.equal((await bot.liveCandles("petrole", "1h")).bot, undefined, "le bot 1 h ne suit pas le pétrole");
   // Revoir le trade : des bougies de 4 h, avec la bougie du signal et la suite.
   await w.until(bot, SIGNAL + 9 * HOUR); const r = await bot.candles("petrole", t.id), at = r.candles.findIndex((c) => c.t === entry); assert.equal(r.bot!.sign[at], 1); assert.equal(at, 59); assert.ok(r.candles.length > at + 2); assert.deepEqual((await bot.candles("petrole", "inconnu")).candles, []);
   bot.state.closed.push({ ...t, id: "vieux", openedAt: T0 - 9 * DAY, closedAt: T0 - 8 * DAY }); assert.deepEqual((await bot.candles("petrole", "vieux")).candles, [], "plus vieux que les prix connus");
@@ -366,10 +374,17 @@ const k4 = (end: number) => end - 4 * HOUR;
 test("où en est chaque bot sur chaque marché : prix à dépasser, taille voulue, tendance et dernière bougie d'élan", async () => {
   const { w, bot, t } = await bought(turning().c), lane = (bot4: string, market = "petrole") => bot.view().lanes.find((x) => x.bot === bot4 && x.market === market), c = w.charts.get("petrole")!;
   const four = lane("4h")!, last20 = group(c.slice(0, CALM + 4), 4 * HOUR).slice(-20);
-  near(four.high!, Math.max(...last20.map((b) => b.h))); near(four.low!, Math.min(...last20.map((b) => b.l))); assert.ok(four.need! > 2 && four.need! < 2.6); assert.deepEqual([four.trend, four.trade, four.next], [1, t.id, SIGNAL + 4 * HOUR]);
+  near(four.buy!, Math.max(...last20.map((b) => b.h))); assert.equal(four.sell, null, "ce bot ne vend jamais"); assert.ok(four.need! > 2 && four.need! < 2.6); assert.deepEqual([four.trend, four.trade, four.next], [1, t.id, SIGNAL + 4 * HOUR]);
   assert.deepEqual(four.last, { at: SIGNAL, dir: 1, missing: [] }); assert.equal(four.exam!.n, 0);
   assert.equal(lane("1h"), undefined); assert.equal(bot.view().lanes.length, 1, "les marchés sans prix n'ont pas de ligne");
   await w.until(bot, turning().at + 2 * MIN); const red = lane("4h")!; assert.equal(red.last!.dir, -1); assert.match(red.last!.missing.join(), /baisse/); assert.equal(red.trade, null);
+});
+
+test("prix à dépasser : le plus haut des 20 bougies, ou la moyenne de tendance si elle est plus haut. Rien sans recul suffisant", async () => {
+  const w = world(), k = maker(3000), hour = RULES[1] as Rules; k.calm(CALM + 9, -0.001); w.charts.set("or", k.c); w.charts.set("btc", walk(601, 5).map((b) => ({ ...b, t: b.t - T0 + SIGNAL - 601 * HOUR }))); w.set(SIGNAL + MIN);
+  const bot = await w.open(), lane = (id: string, market: string) => bot.view().lanes.find((x) => x.bot === id && x.market === market)!, v = wave(hour, prepare(k.c), "matières", SIGNAL), n = v.c.length, last20 = v.c.slice(-20);
+  assert.ok(v.trend[n - 1]! > Math.max(...last20.map((b) => b.h)), "marché qui baisse : sa moyenne est au-dessus"); near(lane("1h", "or").buy!, v.trend[n - 1]!); near(lane("1h", "or").sell!, Math.min(...last20.map((b) => b.l))); assert.equal(lane("1h", "or").trend, -1);
+  assert.deepEqual([lane("4h", "btc").buy, lane("1h", "btc").buy, lane("1h", "btc").sell, lane("1h", "btc").trend], [null, null, null, 0]);
 });
 
 test("actualités : seuls les vrais liens https sont gardés", () => {

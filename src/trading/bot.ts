@@ -10,7 +10,7 @@ import { Keep } from "./keep.ts";
 import type { News } from "./news.ts";
 import { allow, careful, ELAN_LIMITS, newAccount, roll, trips, type Account, type Sized } from "./risk.ts";
 import { lines, SLOW_MARKETS, SLOW_START, SlowAccount } from "./slow.ts";
-import { eur, errText } from "./text.ts";
+import { eur, errText, num, times } from "./text.ts";
 import { closeNow, openR, openTrade, step } from "./trade.ts";
 
 export const START = 10_000;
@@ -36,8 +36,8 @@ interface State extends Account {
   exam: Exam | null;
   open: Sized[]; closed: Sized[]; refusals: Refusal[];
 }
-/** Ce que le graphique montre du bot, une valeur par bougie : plus haut et plus bas des 20 bougies d'avant, tendance, et bougies d'élan (1 verte, −1 rouge). */
-export interface Marks { high: (number | null)[]; low: (number | null)[]; trend: (number | null)[]; sign: number[] }
+/** Ce que le graphique montre du bot, une valeur par bougie : plus haut et plus bas des 20 bougies d'avant, tendance, bougies d'élan (1 verte, −1 rouge), et ce qui a manqué à chacune (« » si elle ouvre un trade). `both` = ce bot vend aussi. */
+export interface Marks { both: boolean; high: (number | null)[]; low: (number | null)[]; trend: (number | null)[]; sign: number[]; miss: (string | null)[] }
 /** Une bougie qui vient de finir, pour un bot et un marché. `before` = dernière bougie examinée avant elle. */
 interface Fresh { r: Rules; m: Market; w: Wave; q: Quote; before: number | undefined }
 /** `lent` = journées de marché du compte lent. */
@@ -264,7 +264,7 @@ export class TradingBot {
     const d = new Date(now), today = d.toDateString();
     if (d.getHours() < 9 || this.state.hello === today) return;
     this.state.hello = today;
-    this.d.notify(`☀️ Le bot tourne. Compte fictif : ${this.equity().toFixed(2)} €, ${this.state.open.length} trade(s) ouvert(s)${this.state.paused ? ", en pause" : ""}.${this.slow ? ` Compte lent : ${this.slow.equity().toFixed(2)} €, ${this.slow.state.open.length} trade(s) ouvert(s)${this.slow.state.paused ? ", en pause" : ""}.` : ""} Pas de message demain matin = bot arrêté.`);
+    this.d.notify(`☀️ Le bot tourne. Compte fictif : ${num(this.equity())} €, ${this.state.open.length} trade(s) ouvert(s)${this.state.paused ? ", en pause" : ""}.${this.slow ? ` Compte lent : ${num(this.slow.equity())} €, ${this.slow.state.open.length} trade(s) ouvert(s)${this.slow.state.paused ? ", en pause" : ""}.` : ""} Pas de message demain matin = bot arrêté.`);
   }
   private checkLimits() {
     const s = this.state, { day, week } = s, value = this.value();
@@ -354,9 +354,9 @@ export class TradingBot {
     const v = s.paused ? { why: "le bot est en pause" } : s.exam?.bots.some((b) => b.bot === r.id && !b.ok) ? { why: FAILED } : allow(s, value, s.open, t, m, ELAN_LIMITS);
     if ("why" in v) return this.refuse(r, m, x.dir, v.why);
     t.riskEur = v.risk; s.open.push(t); this.save();
-    const p = (n: number) => n.toFixed(m.digits), text = `${t.dir > 0 ? "Achat" : "Vente"} ${m.name} à ${p(t.entry)}, stop ${p(t.stop)}, risque ${v.risk.toFixed(2).replace(".", ",")} € (${r.name})`;
+    const text = `${t.dir > 0 ? "Achat" : "Vente"} ${m.name} à ${num(t.entry, m.digits)}, stop ${num(t.stop, m.digits)}, risque ${num(v.risk)} € (${r.name})`;
     this.say("analyste", `${m.name}, ${r.name} : bougie d'élan ${color}, toutes les conditions sont là`, m.id);
-    this.say("risque", `${m.name} accepté : ${((100 * v.risk) / value).toFixed(2).replace(".", ",")} % du compte en jeu`, m.id);
+    this.say("risque", `${m.name} accepté : ${num((100 * v.risk) / value)} % du compte en jeu`, m.id);
     this.say("exécution", text, m.id); this.d.notify(`📈 ${text}\n${t.reason}`);
   }
   /** `at` = heure du signal. */
@@ -430,13 +430,13 @@ export class TradingBot {
   }
   /** Ce que le bot voit sur les bougies `from` à `to`. La bougie en cours a déjà ses lignes, mais jamais de signe. */
   private marks(r: Rules | undefined, m: Market, c: Candle[], from: number, to = c.length): Marks | undefined {
-    const w = r && this.wave(r, m), out: Marks = { high: [], low: [], trend: [], sign: [] };
-    if (!w) return undefined;
+    const w = r && this.wave(r, m), out: Marks = { both: !!r?.both, high: [], low: [], trend: [], sign: [], miss: [] };
+    if (!r || !w) return undefined;
     const n = w.c.length, ok = (x: number | undefined) => (x !== undefined && Number.isFinite(x) ? x : null);
     for (let i = from; i < Math.min(to, c.length); i++) {
       const past = i < n || i < ZONE ? [] : c.slice(i - ZONE, i);
       out.high.push(ok(i < n ? w.high[i] : Math.max(...past.map((b) => b.h)))); out.low.push(ok(i < n ? w.low[i] : Math.min(...past.map((b) => b.l))));
-      out.trend.push(ok(w.trend[Math.min(i, n - 1)])); out.sign.push(i < n ? w.sign[i]! : 0);
+      out.trend.push(ok(w.trend[Math.min(i, n - 1)])); out.sign.push(i < n ? w.sign[i]! : 0); out.miss.push(look(r, w, i)?.missing.join(", ") ?? null);
     }
     return out;
   }
@@ -491,11 +491,13 @@ export class TradingBot {
     return RULES.flatMap((r) => MARKETS.flatMap((m) => {
       const w = this.wave(r, m), n = w?.c.length ?? 0;
       if (!w || n <= ZONE) return [];
-      const past = w.c.slice(-ZONE), k = w.sign.findLastIndex((x) => x !== 0), trend = Math.sign(w.c[n - 1]!.c - w.trend[n - 1]!);
+      const past = w.c.slice(-ZONE), k = w.sign.findLastIndex((x) => x !== 0), mean = w.trend[n - 1]!, known = Number.isFinite(mean);
       return [{
         bot: r.id, market: m.id, trade: open.find((t) => t.market === m.id && t.method === r.id)?.id ?? null, exam: exam?.rows.find((x) => x.bot === r.id && x.market === m.id)?.normal ?? null,
-        /** Prix à dépasser en fin de bougie, à la hausse ou à la baisse, taille voulue du bas au haut, tendance (0 = pas encore connue) et fin de la bougie en cours. */
-        high: Math.max(...past.map((b) => b.h)), low: Math.min(...past.map((b) => b.l)), need: BIG * w.atr[n - 1]!, trend: trend || 0, next: (Math.floor(now / r.size) + 1) * r.size,
+        /** Prix que la bougie doit dépasser en finissant : celui des 20 bougies d'avant, ou la moyenne de tendance si elle est plus loin. null si le bot ne va pas dans ce sens, ou s'il manque de recul. */
+        buy: known ? Math.max(mean, ...past.map((b) => b.h)) : null, sell: known && r.both ? Math.min(mean, ...past.map((b) => b.l)) : null,
+        /** Taille voulue du bas au haut, tendance (0 = pas encore connue) et fin de la bougie en cours. */
+        need: BIG * w.atr[n - 1]!, trend: known ? Math.sign(w.c[n - 1]!.c - mean) : 0, next: (Math.floor(now / r.size) + 1) * r.size,
         last: k < 0 ? null : { at: w.c[k]!.t + r.size, ...look(r, w, k)! },
       }];
     }));
@@ -523,5 +525,3 @@ export class TradingBot {
     return { candles: c.slice(from, to), zone: null, ...(bot ? { bot } : {}) };
   }
 }
-/** Résultat en nombre de fois la mise : « +3,4 fois ». */
-const times = (r: number) => `${r < 0 ? "−" : "+"}${Math.abs(r).toFixed(1).replace(".", ",")} fois`;

@@ -24,6 +24,22 @@ export function bars({ w, h, items, label, unit = " %", digits = 1 }) {
     }).join("") + `<line class="ax" x1="${L}" x2="${w - 6}" y1="${fixed(zero)}" y2="${fixed(zero)}"/>`);
 }
 
+/** Barres couchées autour de zéro. `items` = { name, v, text, tip }. `text` = valeur écrite au bout de la barre. */
+export function rows({ w, items, label, unit = "", digits = 0, step = 27 }) {
+  const texts = items.map((x) => x.text ?? signed(x.v, digits, unit)), wide = (l) => Math.ceil(Math.max(0, ...l.map((s) => s.length)) * 7.3), L = wide(items.map((x) => x.name)) + 14, R = wide(texts) + 12, v = items.map((x) => x.v), max = Math.max(0, ...v), min = Math.min(0, ...v), k = Math.max(40, w - L - R) / (max - min || 1), zero = L - min * k;
+  return wrap(w, Math.max(1, items.length * step), label, items.map((x, i) => {
+    const y = i * step + 5, h = step - 11, long = Math.abs(x.v) * k, a = x.v < 0 ? zero - long : zero;
+    return `<rect class="fond" x="${L}" y="${fixed(y)}" width="${fixed((max - min || 1) * k)}" height="${h}" rx="3"/>` + (x.v ? `<rect class="b ${x.v < 0 ? "m" : "p"}" x="${fixed(a)}" y="${fixed(y)}" width="${fixed(Math.max(2, long))}" height="${h}" fill="${x.v < 0 ? C.down : C.up}"/>` : "")
+      + text(0, y + h / 2 + 4, x.name, "start", `class="fort"`) + text((x.v > 0 ? zero + long : zero) + 7, y + h / 2 + 4, texts[i], "start", `class="fort"`) + `<rect class="touche" x="0" y="${i * step}" width="${w}" height="${step}" data-tip="${esc(x.tip ?? `${x.name} : ${texts[i]}`)}"/>`;
+  }).join("") + (min < 0 ? `<line class="ax" x1="${fixed(zero)}" x2="${fixed(zero)}" y1="0" y2="${items.length * step}"/>` : ""));
+}
+
+/** Anneau : une part d'un tout, avec un grand texte au milieu et un petit dessous. */
+export function ring({ part, label, big = "", small = "", size = 136, color = C.gold }) {
+  const m = size / 2, r = m - 9, all = 2 * Math.PI * r, on = Math.max(0, Math.min(1, part || 0)) * all, arc = `cx="${m}" cy="${m}" r="${fixed(r)}" fill="none" stroke-width="13"`;
+  return wrap(size, size, label, `<circle ${arc} stroke="#1f1e2b"/><circle ${arc} stroke="${color}" stroke-dasharray="${fixed(on)} ${fixed(all)}" transform="rotate(-90 ${m} ${m})"/>${text(m, m + 4, big, "middle", `class="grosse"`)}${text(m, m + 21, small, "middle")}`);
+}
+
 /** Courbes. `series` = { name, color, v: [nombre ou null], dash, wide }, une valeur par position. `at` = [position, texte] sous l'axe. */
 export function lines({ w, h, series, at, tip, label, unit = "", zero = false }) {
   const n = Math.max(...series.map((s) => s.v.length)), all = series.flatMap((s) => s.v).filter((x) => x !== null && x !== undefined), T = 10, B = 22;

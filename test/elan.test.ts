@@ -73,7 +73,7 @@ test("ordre : stop à 1,5 ATR en 4 h et 3 ATR en 1 h, ni objectif, ni durée max
   for (const [r, k] of [[four, 1.5], [one, 3]] as const) {
     const w = make(r, [GREEN], N, T0 + 2 * DAY), i = w.c.length - 1, s = order(r, w, i, 2);
     near(s.stopDist, k * w.atr[i]!); assert.equal(s.dir, 1); assert.equal(s.method, r.id);
-    assert.deepEqual(s.legs, [{ offset: 0 }]); assert.equal(s.holdHours, undefined); assert.match(s.reason, /Bougie d'élan verte/);
+    assert.deepEqual(s.legs, [{ offset: 0 }]); assert.equal(s.holdHours, undefined); assert.match(s.reason, /^Bougie d'élan verte, \d,\d fois le mouvement moyen, fermée à \d+,\d\d, au-dessus du plus haut des 20 bougies d'avant \(\d+,\d\d\)$/, "nombres à la française");
   }
 });
 

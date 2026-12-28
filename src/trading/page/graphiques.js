@@ -13,8 +13,8 @@ const MARKS = [
   ["seances", "Séances", C.warn, "Heures d'ouverture de Tokyo, Londres et New York. Visible jusqu'à 1 h par bougie."],
   ["trous", "Trous", C.pink, "Sauts de prix pas encore refermés, souvent après un week-end."],
   ["vwap", "VWAP", C.pink, "Prix moyen du jour, pondéré par les volumes. Absent quand les volumes manquent. Visible jusqu'à 1 h par bougie."],
-  ["type", "Type de marché", C.sell, "Bande du bas : ce que le bot voit à chaque heure (hausse, baisse, stagne ou violent). En 1 h par bougie seulement."],
-  ["trades", "Mes trades", "#ffffff", "Entrées ▲▼, sorties ■, stops et objectifs de tes deux comptes."],
+  ["elan", "Bougies d'élan", C.gold, "Les signaux du compte rapide, en blanc, avec la ligne à dépasser et la tendance. En 4 h par bougie, et en 1 h pour l'or, l'EUR/USD et les cryptos."],
+  ["trades", "Mes trades", "#ffffff", "Trades de tes deux comptes : entrée ▲▼, sortie ■, perte possible en rouge, gain en vert."],
 ];
 const TOOLS = [["", "Se déplacer", "M5 3l5 16 2.5-6.5L19 10z"], ["ligne", "Tracer une ligne", "M4 19L20 5"], ["plat", "Tracer un prix (trait horizontal)", "M3 12h18"], ["zone", "Tracer une zone", "M4 7h16v10H4z"], ["effacer", "Gomme : touche un dessin pour l'effacer", "M5 15l8-9 6 5-7 8H8zM4 20h16"]];
 const LAYOUTS = [[1, "M4 5h16v14H4z"], [2, "M4 5h16v14H4zM12 5v14"], [4, "M4 5h16v14H4zM12 5v14M4 12h16"]];
@@ -68,8 +68,9 @@ function footprint(d, digits) {
 export const charts = {
   id: "graphiques", name: "Graphiques", icon: `<path d="M7 3v3M7 14v4M17 6v3M17 17v4M4.5 6h5v8h-5zM14.5 9h5v8h-5z"/>`,
   start(root) {
-    const known = (l) => (Array.isArray(l) && l.length === 4 && l.every((c) => typeof c?.id === "string" && SIZES[c.frame]) ? l : [["or", "1h"], ["btc", "1h"], ["eurusd", "1h"], ["nasdaq", "1h"]].map(([id, frame]) => ({ id, frame })));
-    const places = known(store.get("graphiques", null)), on = new Set(store.get("reperes", ["m50", "m200", "zone", "niveaux", "type", "trades"]));
+    const known = (l) => (Array.isArray(l) && l.length === 4 && l.every((c) => typeof c?.id === "string" && SIZES[c.frame]) ? l : [["or", "4h"], ["btc", "4h"], ["eurusd", "1h"], ["nasdaq", "4h"]].map(([id, frame]) => ({ id, frame })));
+    const places = known(store.get("graphiques", null)), on = new Set(store.get("reperes", ["zone", "niveaux", "elan", "trades"]));
+    if (on.delete("type")) on.add("elan"); // repère de l'ancienne version
     let S = null, count = store.get("nombre", 1), flux = store.get("flux", true), tool = "", drawings = store.get("dessins", {}), trades = [], coinId = store.get("crypto", "btc");
     root.innerHTML = `<div class="tete"><h1>Graphiques</h1><span class="choix icones" data-b="n" aria-label="Nombre de graphiques"></span><span class="choix icones" data-b="outils" aria-label="Dessiner"></span><span class="sp"></span><button data-b="flux"></button></div><div class="full choix reperes" data-b="rep"></div><div class="full grille" data-b="grille"></div>`;
     const q = (n) => root.querySelector(`[data-b="${n}"]`), save = () => { store.set("graphiques", places); store.set("reperes", [...on]); store.set("nombre", count); store.set("flux", flux); }, market = (id) => S?.markets.find((m) => m.id === id), scrolls = () => $("ecran").scrollHeight > $("ecran").clientHeight + 4;
@@ -82,7 +83,7 @@ export const charts = {
       const key = () => `${place.id} ${place.frame}`;
       function text() {
         const m = market(place.id); if (!m || !data || data.key !== key()) return;
-        const missing = [on.has("vwap") && SIZES[place.frame] <= HOUR && !chart.hasVolume() && "VWAP absent : pas de volumes fiables", on.has("zone") && !data.zone && "zone échangée absente : pas de volumes fiables", on.has("type") && place.frame !== "1h" && "type de marché : en 1 h seulement", SIZES[place.frame] > HOUR && (on.has("seances") || on.has("vwap")) && "séances et VWAP : jusqu'à 1 h par bougie", on.has("trous") && !chart.hasGaps() && "aucun trou ouvert en ce moment"].filter(Boolean);
+        const missing = [on.has("vwap") && SIZES[place.frame] <= HOUR && !chart.hasVolume() && "VWAP absent : pas de volumes fiables", on.has("zone") && !data.zone && "zone échangée absente : pas de volumes fiables", on.has("elan") && !data.bot && "bougies d'élan : en 4 h, et en 1 h pour l'or, l'EUR/USD et les cryptos", SIZES[place.frame] > HOUR && (on.has("seances") || on.has("vwap")) && "séances et VWAP : jusqu'à 1 h par bougie", on.has("trous") && !chart.hasGaps() && "aucun trou ouvert en ce moment"].filter(Boolean);
         note.textContent = [chart.live() ? (data.live ? `En direct, prix de ${hm(m.at)}` : m.at ? `Marché fermé, dernier prix le ${when(m.at)}` : "") : "Tu regardes le passé (touche Fin pour revenir)", ...missing].filter(Boolean).join(" · ");
       }
       const cell = {
@@ -93,7 +94,7 @@ export const charts = {
           price.textContent = m.price === null ? "…" : num(m.price, m.digits); move.textContent = m.change === null ? "" : signed(m.change, 2, " %"); move.className = cls(m.change ?? 0);
           html(frames, FRAMES.map(([k, t]) => `<button data-f="${k}" data-k="${i}${k}" aria-pressed="${k === place.frame}">${t}</button>`).join(""));
           if (!data || data.key !== key()) return chart.wait();
-          chart.set({ candles: data.candles, market: m, size: SIZES[place.frame], show: on, trades: trades.filter((t) => t.market === place.id), zone: data.zone, regimes: data.regimes, levels: days ? dayLevels(days, on) : [], drawings: drawings[place.id] ?? [], label: `Graphique, ${m.name}` });
+          chart.set({ candles: data.candles, market: m, size: SIZES[place.frame], show: on, trades: trades.filter((t) => t.market === place.id), zone: data.zone, bot: data.bot, levels: days ? dayLevels(days, on) : [], drawings: drawings[place.id] ?? [], label: `Graphique, ${m.name}` });
           text();
         },
         async load() {
